@@ -129,7 +129,7 @@ function probalo() {
   const sl = (etq, k, min, max, paso, u, ic) => deslizador({ etiqueta: etq, min, max, paso, valor: st[k], unidad: u, icono: ic, onInput: (v) => { st[k] = v; recalcular(); } }).el;
   queueMicrotask(recalcular);
   return h('section.probalo.probalo--extra', { 'data-revelar': '' },
-    h('div.seccion-titulo', h('span.portada-etiqueta', icono('llama', { tam: 14 }), 'Complemento'), h('h2', 'Además: mové los controles y mirá tu cuerpo en números'), h('p', 'Metabolismo y peso saludable, sin registrarte y sin guardar nada.')),
+    h('div.seccion-titulo', h('span.portada-etiqueta', icono('llama', { tam: 14 }), 'Complemento'), h('h2', 'Tu salud metabólica es importante para el cuidado de tu sistema digestivo'), h('p', 'Metabolismo y peso saludable, sin registrarte y sin guardar nada.')),
     h('div.probalo-grid',
       h('div.probalo-controles',
         h('div.control', h('div.control-cab', h('label', 'Sexo biológico')), segmentado([{ valor: 'F', texto: 'Mujer' }, { valor: 'M', texto: 'Varón' }], 'F', (v) => { st.sexo = v; recalcular(); })),

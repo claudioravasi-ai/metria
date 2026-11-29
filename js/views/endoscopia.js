@@ -23,6 +23,8 @@ import { panelFirma } from '../ui/firma.js';
 import { logo } from './shell.js';
 import * as V from '../engine/vigilancia.js';
 import { abrirEstudioDesdeTurno, tarjetaControlesPaciente } from './seguimiento.js';
+import { guardarPermiso } from '../data/lectura-ia.js';
+import { VERSION_CONSENTIMIENTO as VERSION_LIA } from './lectura-ia.js';
 
 const B = () => backend();
 const urlTurno = (codigo) => `${location.origin}${location.pathname}?turno=${encodeURIComponent(codigo)}`;
@@ -605,6 +607,8 @@ function pasoDocs(ctx, ir, cfg) {
   let revisar = () => {};
   const firma = panelFirma({ onCambio: () => revisar(), nombre: `${perfil.nombre} ${perfil.apellido}`, teclado: true });
   const leido = h('input', { type: 'checkbox', onchange: () => revisar() });
+  // 29-11-2026 · Casilla OPCIONAL y aparte: lectura informativa con IA cuando esté el informe (no cambia nada del turno)
+  const conIA = h('input', { type: 'checkbox' });
   const acl = h('input', { type: 'text', value: `${perfil.nombre} ${perfil.apellido}`, maxlength: 80, id: 'endo-acl', oninput: () => revisar() });
   const err = h('div.form-error', { role: 'alert' });
   const falta = h('p.ayuda.confirmar-falta', { 'aria-live': 'polite' });
@@ -624,6 +628,7 @@ function pasoDocs(ctx, ir, cfg) {
     try {
       const r = await D.reservar(ctx.uid, perfil, { tipo: W.tipo, fecha: W.fecha, libre: W.libre, datos, pre: ctx.pac.endo?.pre || W.pre, firma: firma.png(), metodoFirma: firma.metodo(), aclaracion: acl.value, config: cfg, textoConsentimiento: docs.consentimiento, reemplaza: W.reemplaza, enEspera: ctx.espera || null });
       W.ultimo = r.id; W.paso = 'ticket'; W.recienCreado = true;
+      if (conIA.checked) guardarPermiso(ctx.uid, true, VERSION_LIA).catch((e) => console.warn('Permiso IA', e));
       const t = { ...turno, codigo: r.codigo, cupos: W.libre.cupos, estado: 'confirmado', reprogramaciones: 0, consentimiento: { huella: r.huella } };
       mandarCorreo({ tipo: 'turno', uid: ctx.uid, t, id: r.id, docs, paciente: `${perfil.nombre} ${perfil.apellido}`, config: ctx.config, email: perfil.email });
       W.tipo = W.fecha = W.libre = W.reemplaza = null; W.enEspera = false;
@@ -641,6 +646,13 @@ function pasoDocs(ctx, ir, cfg) {
     h('div.turno-elegido', { style: { '--c1': e.c1, '--c2': e.c2 } }, icono('calendario', { tam: 22 }), h('div', h('strong', `${e.corto} · ${E.fechaLarga(W.fecha)} · ${E.hora(W.libre.hora)} h`), h('small', `Presentate a las ${docs.presentarse}`)),
       h('button.btn-link', { type: 'button', onclick: () => ir('turno') }, 'Cambiar')),
     bloqueDocs(docs, W.ia),
+    tarjeta('Opcional: tu estudio explicado con IA', { icono: 'chispa', seccion: 'endoscopia', extra: chip('No es parte del estudio', 'neutro') },
+      h('label.check.lia-turno', conIA, h('span', 'Quiero que, cuando esté mi informe, METRIA prepare además una ', h('strong', 'lectura informativa con inteligencia artificial'), ' para entender mejor mi estudio.')),
+      h('ul.lista.lista--chica',
+        h('li', 'No es parte del estudio ni de la indicación de tu médico, y no reemplaza su diagnóstico ni su tratamiento. Tu médico no la pide ni la ve.'),
+        h('li', 'Se usa tu informe y hasta 8 fotos SIN tu nombre, DNI ni fecha de nacimiento, procesados por Anthropic PBC (EE. UU.), con tu consentimiento expreso (Ley 25.326).'),
+        h('li', 'Queda guardada y solo se muestra si la abrís; se borra junto con tu estudio. Podés desactivarla cuando quieras en «Mis estudios».')),
+      h('p.ayuda', 'Si no la marcás, tu turno sigue igual y no se envía nada a ninguna IA.')),
     tarjeta('Consentimiento informado', { icono: 'editar', seccion: 'endoscopia', extra: chip('Ley 26.529', 'neutro', 'escudo') },
       h('div.consentimiento-caja', textoConsentimiento(docs)),
       h('label.check.check--legal', leido, h('span', 'Leí y entendí esta información, pude hacer preguntas y presto mi consentimiento para el estudio.')),

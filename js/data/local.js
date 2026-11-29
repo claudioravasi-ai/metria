@@ -150,6 +150,9 @@ function puedeLeer(ruta) {
     case 'pacientes': case 'estudios': case 'auditoria': case 'verificados': case 'solicitudes':
       return b === sesion.uid || med;
     case 'compartidosPac': return b === sesion.uid || r.titular;
+    // Lectura informativa con IA (29-11-2026): SOLO el paciente; el médico no la ve. La autorización la consulta la app del médico al subir.
+    case 'lecturasIA': return b === sesion.uid;
+    case 'lecturaIAPermiso': return b === sesion.uid || med;
     case 'evaluaciones': case 'indiceDni': return med;
     case 'historial': return r.titular; // historial general: solo el coordinador
     case 'seguimiento': return b === sesion.uid || med;
@@ -219,6 +222,9 @@ function puedeEscribir(ruta, valor) {
     }
     case 'compartidosArchivos': return arbol.compartidos?.[b]?.pac === sesion.uid || (r.titular && valor === null);
     case 'compartidosPac': return propio || (r.titular && valor === null);
+    // El paciente acepta (consentimiento) o borra su lectura; la escribe solo el servidor
+    case 'lecturasIA': return propio && !!c && !!arbol.lecturasIA?.[b]?.[c] && ((d === 'consentimiento' && valor !== null) || (!d && valor?.estado === 'borrada' && !valor.resumen));
+    case 'lecturaIAPermiso': return propio && (valor === null || typeof valor === 'object');
     case 'estudios': {
       if (med) return true;
       // El paciente solo puede marcar la descarga (una vez) o borrar lo vencido
@@ -327,6 +333,33 @@ export async function servidorMarcarEnvio(id) {
   if (!e || e.tipo !== 'ordenes' || e.estado !== 'pendiente' || e.pac !== sesion?.uid) return;
   poner(`enviosEndo/${id}/estado`, 'enviado'); poner(`enviosEndo/${id}/cerrado`, ahora());
   await confirmar([`enviosEndo/${id}/estado`, `enviosEndo/${id}/cerrado`]);
+}
+/** Hace de servidor en la demo: guarda una lectura con IA de EJEMPLO (escrita a mano, sin IA). */
+export async function servidorLecturaIA(pac, estudio, { consiente = false } = {}) {
+  const permiso = obtener(`lecturaIAPermiso/${pac}`)?.si === true;
+  if (!permiso && !(consiente && sesion?.uid === pac)) return { ok: false, error: 'sin-consentimiento' };
+  // Una sola lectura por estudio; tope de 3 por día entre TODOS los pacientes (el cuarto, mañana)
+  const previa = obtener(`lecturasIA/${pac}/${estudio}`);
+  const dia = new Date(ahora()).toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' });
+  if (previa?.estado === 'borrada') return { ok: false, error: 'ya-usada' };
+  if (previa && previa.estado !== 'espera') return { ok: true, ya: true };
+  if (previa?.estado === 'espera' && previa.dia === dia) return { ok: false, error: 'espera' };
+  const usadas = obtener(`lecturaIADia/${dia}`) || 0;
+  if (usadas >= 3) {
+    poner(`lecturasIA/${pac}/${estudio}`, { estado: 'espera', dia, pedida: consiente ? 'paciente' : 'automatica', desde: ahora() });
+    await confirmar([`lecturasIA/${pac}/${estudio}`]);
+    return { ok: false, error: 'espera' };
+  }
+  poner(`lecturaIADia/${dia}`, usadas + 1);
+  const meta = obtener(`estudios/${pac}/${estudio}`) || {};
+  const { lecturaDemo } = await import('./lectura-demo.js');
+  const fecha = meta.fechaEstudio || new Date(meta.subidoEn || ahora()).toISOString().slice(0, 10);
+  const l = { ...lecturaDemo(fecha, ahora()), pedida: consiente ? 'paciente' : 'automatica', estudios: [estudio] };
+  if (consiente) l.consentimiento = { version: 'lia-2026-11', fecha: ahora() };
+  await new Promise((r) => setTimeout(r, 1200)); // como si pensara
+  poner(`lecturasIA/${pac}/${estudio}`, l);
+  await confirmar([`lecturasIA/${pac}/${estudio}`]);
+  return { ok: true };
 }
 export async function agregar(ruta, valor) {
   const k = nuevaClave();

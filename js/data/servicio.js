@@ -315,6 +315,17 @@ export async function traerEstudio(pacUid, id, meta, progreso = () => {}) {
   return new Blob(trozos, { type: meta.mime });
 }
 
+/** Trae el archivo SOLO para preparar la lectura con IA (29-11-2026): no cuenta como «abrió» ni arranca las 72 h. */
+export async function traerParaIA(pacUid, id, meta) {
+  const trozos = [];
+  for (let i = 0; i < meta.partes; i++) {
+    const t = await B.leer(`estudiosArchivos/${pacUid}/${id}/${i}`);
+    if (typeof t !== 'string') throw Object.assign(new Error('El estudio ya no está disponible'), { code: 'VENCIDO' });
+    trozos.push(deBase64(t));
+  }
+  return new Blob(trozos, { type: meta.mime });
+}
+
 /** Primer retiro del paciente (abrirlo o descargarlo): arranca la cuenta regresiva de 72 h (hora del servidor).
     18-11-2026 · Antes solo arrancaba con el botón «Descargar» de la app, y DESPUÉS de entregar el archivo:
     el paciente que lo veía y lo guardaba desde el visor (o cuyo teléfono cortaba al bajar el archivo) quedaba
