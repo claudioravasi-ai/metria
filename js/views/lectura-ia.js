@@ -15,16 +15,17 @@ import { icono } from '../core/iconos.js';
 import { modal, toast, chip, fecha, fechaHora, confirmar } from '../core/ui.js';
 import { backend, auditar, historial, estadoEstudio, traerParaIA } from '../data/servicio.js';
 import { esInforme, archivosDelEstudio, prepararPaquete, pedirLectura, guardarPermiso } from '../data/lectura-ia.js';
+import { documentoPDF } from './lectura-pdf.js';
 
 export const VERSION_CONSENTIMIENTO = 'lia-2026-11';
-const AVISO_CORTO = 'Lectura informativa hecha con inteligencia artificial a pedido del paciente. No es un informe médico, no fue escrita ni revisada por el médico que realizó el estudio y no reemplaza el diagnóstico ni el tratamiento. Ante cualquier duda, consultá con un profesional matriculado.';
+export const AVISO_CORTO = 'Lectura informativa hecha con inteligencia artificial a pedido del paciente. No es un informe médico, no fue escrita ni revisada por el médico que realizó el estudio y no reemplaza el diagnóstico ni el tratamiento. Ante cualquier duda, consultá con un profesional matriculado.';
 
-const TONOS = {
+export const TONOS = {
   calma: { nombre: 'Tranquilidad', color: '#10b981', texto: 'Sin hallazgos que pidan controles especiales' },
   control: { nombre: 'Para controlar', color: '#f59e0b', texto: 'Controles programados según las guías' },
   pronto: { nombre: 'Consultar pronto', color: '#ef4444', texto: 'Conviene ver a un médico en los próximos días' },
 };
-const ORGANOS = { esofago: 'Esófago', estomago: 'Estómago', duodeno: 'Duodeno', colon: 'Colon', recto: 'Recto' };
+export const ORGANOS = { esofago: 'Esófago', estomago: 'Estómago', duodeno: 'Duodeno', colon: 'Colon', recto: 'Recto' };
 const SECCIONES = [
   ['lia-resumen', 'En 30 segundos', 'chispa'],
   ['lia-dudas', 'Tus dudas', 'ayuda'],
@@ -49,7 +50,8 @@ export function tarjetaLecturas(uid, lecturas, { estudios = {}, permiso = false 
   const hoy = hoyAR();
   const enEspera = Object.entries(lecturas || {}).filter(([id, l]) => l?.estado === 'espera' && estudios?.[id]);
   const usadas = Object.entries(lecturas || {}).filter(([id, l]) => l?.estado === 'borrada' && estudios?.[id]);
-  if (!lista.length && !sinLectura.length && !enEspera.length && !usadas.length) return null;
+  // Con el interruptor prendido la tarjeta queda siempre, para poder apagarlo (humanoide 29-11)
+  if (!lista.length && !sinLectura.length && !enEspera.length && !usadas.length && !permiso) return null;
   const interruptor = h('input', { type: 'checkbox', checked: permiso, role: 'switch', 'aria-label': 'Que se arme sola cuando mi médico cargue un estudio' });
   interruptor.onchange = async () => {
     const si = interruptor.checked;
@@ -305,7 +307,6 @@ function pantalla(uid, id, l) {
     '', 'Preparado con la lectura informativa con IA de METRIA. No es un informe médico.',
   ].filter((x) => x !== null).join('\n');
   async function copiarConsulta() { try { await navigator.clipboard.writeText(textoConsulta()); toast('Preguntas copiadas', 'ok'); } catch { toast('No se pudo copiar', 'info'); } }
-  const hoja = h('div.lia-hoja', { 'aria-hidden': 'true' });
 
   /* --- 9 Glosario --- */
   const defGlosa = h('div.lia-glosa-def', { 'aria-live': 'polite' });
@@ -340,7 +341,7 @@ function pantalla(uid, id, l) {
 
   scroller.append(portada, barra, h('main.lia-cuerpo', sResumen, sDudas, sMapa, sHallazgos, sSeg, sOpc, sAlarma, sConsulta, sGlosa, sBib,
     h('p.lia-pie-aviso', AVISO_CORTO)));
-  raiz.append(pie, hoja);
+  raiz.append(pie);
   document.body.append(raiz);
   document.body.classList.add('con-lia');
   requestAnimationFrame(() => raiz.classList.add('lia--in'));
@@ -370,14 +371,16 @@ function pantalla(uid, id, l) {
   const tecla = (e) => { if (e.key === 'Escape' && !document.querySelector('.modal-fondo')) cerrar(); };
   document.addEventListener('keydown', tecla);
 
+  /** PDF con diseño propio (lectura-pdf.js): se arma aparte para hojas A4, no se imprime la pantalla. */
   function imprimir(que) {
-    raiz.querySelectorAll('.lia-sec').forEach((s) => s.classList.add('lia-sec--vista'));
-    if (que === 'hoja') {
-      hoja.replaceChildren(h('h1', 'Mi hoja de consulta'), h('pre', textoConsulta()), h('p', AVISO_CORTO));
-      document.body.classList.add('lia-imprimir-hoja');
-    }
+    document.querySelector('.liap')?.remove();
+    const doc = documentoPDF(l, { tonos: TONOS, organos: ORGANOS, dibujo, aviso: AVISO_CORTO, elegidas: [...elegidas], propias: propias.value.trim(), soloHoja: que === 'hoja' });
+    document.body.append(doc);
+    document.body.classList.add('lia-pdf');
     historial(que === 'hoja' ? 'lectura-ia-hoja' : 'lectura-ia-descargo', { pac: uid, estudio: id, estudioTitulo: l.estudio?.tipo }).catch(() => {});
-    setTimeout(() => { window.print(); setTimeout(() => document.body.classList.remove('lia-imprimir-hoja'), 400); }, 60);
+    const limpiar = () => { document.body.classList.remove('lia-pdf'); doc.remove(); removeEventListener('afterprint', limpiar); };
+    addEventListener('afterprint', limpiar);
+    setTimeout(() => window.print(), 80);
   }
   async function borrarLectura() {
     if (!(await confirmar({ titulo: 'Borrar tu lectura con IA', texto: 'Se borra para siempre de METRIA y no se puede volver a pedir para este estudio (cada estudio tiene una sola lectura). Tu informe original no se toca.', si: 'Borrar', peligro: true }))) return;
@@ -461,7 +464,7 @@ function medidor(nivel = 'control', { irA = () => {} } = {}) {
 
 /** Dibujo del tubo digestivo con un punto por hallazgo. */
 const POS = { alta: { esofago: [100, 112], estomago: [112, 196], duodeno: [158, 240] }, baja: { recto: [100, 250], colon: [60, 120] } };
-function dibujo(region = 'alta', hallazgos, alTocar) {
+export function dibujo(region = 'alta', hallazgos, alTocar) {
   const alta = region !== 'baja';
   const tubo = alta
     ? [
