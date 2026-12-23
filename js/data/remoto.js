@@ -137,6 +137,9 @@ export async function selloConsentimiento(codigo) {
   const idToken = await auth.currentUser.getIdToken();
   return (await servidor('endoSello', { idToken, codigo })).sello || null;
 }
+/** Admisión y Egresos (sin cuenta): la clave del sector se comprueba en el servidor. */
+export async function guardarClaveAdmision(clave) { return servidor('claveAdmision', { idToken: await auth.currentUser.getIdToken(), clave }); }
+export const autorizarAdmision = async (codigo, clave, paso) => (await servidor('autorizarAdmision', { codigo, clave, paso })).turno;
 /** Pide al servidor que ofrezca los lugares libres a la lista de espera (lo hace igual cada hora). */
 export const avisarEspera = () => servidor('endoEspera', {}).catch(() => {});
 /** Le avisa por correo al coordinador que hay profesionales esperando autorización (el servidor lo lee de la base). */

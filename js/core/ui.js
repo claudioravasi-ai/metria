@@ -100,6 +100,7 @@ export const SECCIONES = {
   endoscopia: { nombre: 'Endoscopia', icono: 'endoscopio', c1: '#ec4899', c2: '#f97316' },
   seguimiento: { nombre: 'Seguimiento', icono: 'calendario', c1: '#0d9488', c2: '#6366f1' },
   privacidad: { nombre: 'Privacidad', icono: 'escudo', c1: '#475569', c2: '#0ea5e9' },
+  mensajes: { nombre: 'Mensajes', icono: 'mensaje', c1: '#0369a1', c2: '#0d9488' },
   ayuda: { nombre: 'Ayuda', icono: 'ayuda', c1: '#eab308', c2: '#f97316' },
   pacientes: { nombre: 'Pacientes', icono: 'usuarios', c1: '#6366f1', c2: '#06b6d4' },
   panel: { nombre: 'Panel', icono: 'grafico', c1: '#7c3aed', c2: '#ec4899' },

@@ -11,7 +11,6 @@
    Es apoyo a la decisión: el médico confirma y prescribe (Ley 17.132).
    ============================================================ */
 
-import * as GL from './glp1.js';
 import { reconocer } from './meds.js';
 
 const r0 = (v) => Math.round(v);
@@ -50,7 +49,7 @@ export function planIntegral(ev, extras = {}) {
     if (p.higadoGraso) reglas.push('Hígado graso: descenso de 7–10 % del peso, sin fructosa agregada ni alcohol; café sin azúcar es beneficioso.');
     if (p.erc || ercAvanz) reglas.push('Riñón: ajustar potasio y fósforo según el laboratorio; evitar ultraprocesados con aditivos fosfatados.');
     if (p.ic) reglas.push('Insuficiencia cardíaca: sodio < 2 g/día; líquidos según indicación del cardiólogo.');
-    if (ev.glp1?.yaRecibe || ev.planActivo) reglas.push('Con agonista de GLP-1: porciones chicas, comer despacio, proteína en cada comida, evitar frituras y grasas; parar al primer signo de saciedad.');
+    if (cl.has('glp1') || ev.planActivo) reglas.push('Con agonista de GLP-1: porciones chicas, comer despacio, proteína en cada comida, evitar frituras y grasas; parar al primer signo de saciedad.');
     if (ev.habitos?.alcohol === 'riesgo') evitar.push('Alcohol: reducir a cero o como máximo 1 medida por día.');
     if (ev.habitos?.tabaco === 'actual') evitar.push('Tabaco: plan de cesación (el aumento de peso al dejar es menor que el beneficio).');
     reglas.push(...(extras.dieta || []));
@@ -81,7 +80,7 @@ export function planIntegral(ev, extras = {}) {
     if (inicio) reglas.push('Empezar con 10–15 minutos por día de caminata y sumar 5 minutos por semana.');
     if (imc >= 35 || p.artrosis || ev.sintomas?.dolorRodillaCadera) reglas.push('Bajo impacto: bicicleta fija, agua, elíptico, caminata en llano.');
     if (ev.edad >= 65) reglas.push('Equilibrio y movilidad 3 veces por semana (prevención de caídas).');
-    if (ev.glp1?.veredicto === 'indicado' || ev.glp1?.veredicto === 'precaucion' || ev.planActivo) { fuerza = '3 veces por semana: prioridad para conservar la masa muscular durante el descenso'; }
+    if (cl.has('glp1') || ev.planActivo) { fuerza = '3 veces por semana: prioridad para conservar la masa muscular durante el descenso'; }
     if (ecv || p.ic) prec.push('Enfermedad cardiovascular: prueba de esfuerzo o rehabilitación cardiovascular antes de la intensidad alta.');
     if (dm && (cl.has('insulina') || cl.has('sulfonilurea'))) prec.push('Con insulina o sulfonilureas: medir glucemia antes y después, llevar hidratos de rescate.');
     if (p.retinopatia) prec.push('Retinopatía: evitar maniobras de Valsalva, cabeza hacia abajo y alto impacto.');
@@ -93,17 +92,6 @@ export function planIntegral(ev, extras = {}) {
 
   /* ---------- Tratamiento sugerido (para el médico) ---------- */
   const T = (prioridad, titulo, detalle, fuente) => plan.tratamiento.push({ prioridad, titulo, detalle, fuente });
-  const g = ev.glp1;
-  if (g?.opciones?.length && ['indicado', 'precaucion'].includes(g.veredicto)) {
-    const f = g.opciones[0].farmaco;
-    const pasos = f.pasos.map((x) => `${GL.fmtDosis(x.dosis)} ${f.unidad}${x.dias ? ` × ${x.dias >= 28 ? `${x.dias / 7} sem` : `${x.dias} d`}` : ''}`).join(' → ');
-    T(g.veredicto === 'indicado' ? 'alta' : 'media', `${f.generico} (${f.comercial}) — ${f.via.toLowerCase()}`,
-      [`Titulación: ${pasos}.`, `Mantenimiento: ${f.mantenimiento}`, f.respuesta, 'Duración: tratamiento crónico; en los ensayos, 68–72 semanas. Al suspender se recupera gran parte del peso.',
-        ...g.opciones[0].porque.slice(0, 2), ...(g.contraindicaciones?.relativas || []).slice(0, 3).map((c) => `Precaución: ${c.texto} — ${c.conducta}`)], f.eficacia.texto);
-  } else if (g?.veredicto === 'contraindicado') {
-    T('alta', 'Agonistas de GLP-1 / GIP contraindicados', (g.contraindicaciones?.absolutas || []).map((c) => `${c.texto}: ${c.conducta}`), 'Prospectos aprobados');
-    if (imc >= 30) T('media', 'Alternativa: orlistat 120 mg con cada comida principal', ['Suplementar vitaminas liposolubles; efectos digestivos con comidas grasas.'], 'XENDOS');
-  }
   // Lípidos (ACC/AHA 2026: estatina clase I con PREVENT ASCVD ≥ 5 %; objetivos de LDL por categoría)
   const ldl = d.ldl, obj = ev.ldlObjetivo;
   // Estatina solo con indicación: riesgo clínico alto/muy alto, LDL ≥ 190, PREVENT ASCVD ≥ 5 % o 3–5 % con potenciadores
@@ -120,7 +108,7 @@ export function planIntegral(ev, extras = {}) {
       T('media', 'Intensificar el tratamiento hipolipemiante', ['Llevar la estatina a alta intensidad y, si no alcanza, sumar ezetimibe 10 mg/día.', `LDL ${r0(ldl)} → objetivo < ${obj} mg/dL.`], 'ACC/AHA 2026');
     }
   }
-  if (l.tg >= 500) T('alta', 'Hipertrigliceridemia grave', ['Fenofibrato 145–160 mg/día + omega-3 de prescripción; dieta sin alcohol ni azúcares.', 'Riesgo de pancreatitis: tratarla antes de iniciar GLP-1.'], 'ESC/EAS');
+  if (l.tg >= 500) T('alta', 'Hipertrigliceridemia grave', ['Fenofibrato 145–160 mg/día + omega-3 de prescripción; dieta sin alcohol ni azúcares.', 'Riesgo de pancreatitis.'], 'ESC/EAS');
   // Presión arterial (AHA/ACC 2025)
   if (ev.pa && ['e1', 'e2', 'crisis'].includes(ev.pa.id)) {
     const necesita = ev.pa.id !== 'e1' || dm || p.erc || (ev.prevent?.ok && ev.prevent.cvd10 >= 7.5) || ecv;
@@ -137,8 +125,6 @@ export function planIntegral(ev, extras = {}) {
   if (dm && (p.erc || d.erc?.erc || p.ic) && !cl.has('sglt2'))
     T('alta', 'Inhibidor de SGLT2', ['Dapagliflozina 10 mg/día o empagliflozina 10 mg/día (protección renal y cardíaca).', 'Suspender en días de enfermedad aguda y 3 días antes de cirugías.'], 'ADA 2026 · KDIGO 2024');
   if (dm && Number.isFinite(l.hba1c) && l.hba1c > 7) plan.alertas.push(`HbA1c ${coma(l.hba1c)} %: por encima del objetivo habitual (≤ 7 %).`);
-  if (cl.has('sulfonilurea') && (g?.veredicto === 'indicado' || g?.veredicto === 'precaucion')) T('alta', 'Ajustar sulfonilurea al iniciar el agonista', ['Reducir 50 % o suspender si HbA1c < 8 % (riesgo de hipoglucemia).'], 'Prospectos');
-  if (cl.has('insulina') && (g?.veredicto === 'indicado' || g?.veredicto === 'precaucion')) T('alta', 'Ajustar insulina al iniciar el agonista', ['Reducir la basal 10–20 % si HbA1c < 8 %; automonitoreo diario.'], 'ADA 2026');
   for (const t of extras.tratamiento || []) T('media', t.split(':')[0], [t], 'Base de conocimiento');
 
   /* ---------- Seguimiento ---------- */

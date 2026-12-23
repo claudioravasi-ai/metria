@@ -54,6 +54,51 @@ export async function achicarImagen(f, { lado = 1600, calidad = 0.72 } = {}) {
   } catch (e) { return f; }
 }
 
+/** 23-12-2026 · Orden médica: foto o PDF → UNA imagen JPG liviana (menos de 300 KB), para no ocupar lugar en la base.
+    Se arma en memoria: no se guarda nada en el teléfono ni en la computadora. Del PDF se toman hasta 3 hojas, una debajo de la otra. */
+export async function ordenLiviana(f, { tope = 300 * 1024, ancho = 1200, alto = 1700 } = {}) {
+  const tipo = tipoDe(f.type, f.name);
+  if (!['imagen', 'pdf'].includes(tipo)) throw Object.assign(new Error('Subí una foto o un PDF.'), { code: 'orden/tipo' });
+  if (f.size > 25 * 1048576) throw Object.assign(new Error('Ese archivo es demasiado pesado. Sacale una foto a la orden.'), { code: 'orden/tipo' });
+  const c = document.createElement('canvas');
+  const g = () => { const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); return x; };
+  let hojas = 1;
+  if (tipo === 'pdf') {
+    const doc = await (await cargarPdfJs()).getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+    hojas = doc.numPages;
+    const vistas = [];
+    for (let i = 1; i <= Math.min(3, doc.numPages); i++) {
+      const pag = await doc.getPage(i);
+      const vp = pag.getViewport({ scale: ancho / pag.getViewport({ scale: 1 }).width });
+      const h = document.createElement('canvas'); h.width = Math.round(vp.width); h.height = Math.round(vp.height);
+      await pag.render({ canvasContext: h.getContext('2d'), viewport: vp }).promise;
+      vistas.push(h);
+    }
+    doc.destroy();
+    c.width = Math.max(...vistas.map((v) => v.width)); c.height = vistas.reduce((n, v) => n + v.height, 0);
+    const x = g(); let y = 0;
+    for (const v of vistas) { x.drawImage(v, 0, y); y += v.height; }
+  } else {
+    let bmp;
+    try { bmp = await createImageBitmap(f, { imageOrientation: 'from-image' }); }
+    catch { throw Object.assign(new Error('No se pudo leer esa foto. Probá sacarla de nuevo o subila en JPG.'), { code: 'orden/tipo' }); }
+    const k = Math.min(1, alto / Math.max(bmp.width, bmp.height));
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    g().drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+  }
+  const jpg = (lienzo, q) => new Promise((ok) => lienzo.toBlob(ok, 'image/jpeg', q));
+  let lienzo = c, b = null;
+  for (let vuelta = 0; vuelta < 4; vuelta++) {
+    for (const q of [0.75, 0.6, 0.45]) { b = await jpg(lienzo, q); if (b && b.size <= tope) break; }
+    if (b && b.size <= tope) break;
+    const m = document.createElement('canvas'); m.width = Math.round(lienzo.width * 0.8); m.height = Math.round(lienzo.height * 0.8);
+    m.getContext('2d').drawImage(lienzo, 0, 0, m.width, m.height); lienzo = m;
+  }
+  if (!b || b.size > tope) throw Object.assign(new Error('No se pudo achicar el archivo. Probá con una foto.'), { code: 'orden/tipo' });
+  const nombre = String(f.name || 'orden').replace(/\.[^.]+$/, '').slice(0, 80) || 'orden';
+  return { blob: b, nombre: `${nombre}.jpg`, recortada: hojas > 3 };
+}
+
 export const tamanoLegible = (b) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(0)} KB` : `${(b / 1048576).toFixed(1).replace('.', ',')} MB`);
 
 /* ---------- pdf.js a pedido ---------- */

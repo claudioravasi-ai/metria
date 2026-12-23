@@ -8,7 +8,6 @@ import * as A from './anthro.js';
 import * as L from './labs.js';
 import * as R from './risk.js';
 import * as O from './obesity.js';
-import * as G from './glp1.js';
 import { banderas } from './meds.js';
 import { procesarExtras } from './conocimiento.js';
 import { planIntegral } from './plan.js';
@@ -82,13 +81,6 @@ export function evaluarPaciente(perfil = {}, cl = {}, hoy = new Date(), opts = {
   });
   const eoss = O.eoss({ pat, sintomas: sint, pa: pa?.id, glucemia: glucemia?.id, fib4: der.fib4 });
   const lancet = O.obesidadClinica({ imc: comp?.imc, comp, pat, sintomas: sint, der, labs, sexo });
-  const glp1 = G.evaluar({
-    edad, sexo, imc: comp?.imc, peso: an.peso, talla: an.talla, pat, fam, meds, labs,
-    tfg: der.tfg, erc: der.erc, fib4: der.fib4, alcohol: hab.alcohol, comp,
-    prefiereOral: !!cl.preferencias?.oral, glucemia: glucemia?.id, ldl: der.ldl, pas: vit.pas, pad: vit.pad,
-    extrasCI: { absolutas: extras.ciAbsolutas, relativas: extras.ciRelativas },
-  });
-
   const fuentes = { perfil, antropo: an, vitales: vit, habitos: hab, labs };
   const faltan = CLAVE.filter(([ruta]) => {
     const [o, k] = ruta.split('.');
@@ -100,7 +92,7 @@ export function evaluarPaciente(perfil = {}, cl = {}, hoy = new Date(), opts = {
     edad, sexo, antropo: an, vitales: vit, habitos: hab, pat, fam, sintomas: sint, meds, labs, banderas: b,
     comp, ener, der, labsInt, glucemia, pa, sm,
     prevent: prev, preventIn, tfgSupuesta, framingham: fram, clinica, categoria, potenciadores: pot,
-    ldlObjetivo, contrib, findrisc, eoss, lancet, glp1, extras, planActivo: !!opts.planActivo,
+    ldlObjetivo, contrib, findrisc, eoss, lancet, extras, planActivo: !!opts.planActivo,
     completitud: { pct: Math.round(((CLAVE.length - faltan.length) / CLAVE.length) * 100), faltan },
   };
   ev.plan = planIntegral(ev, extras);
@@ -112,7 +104,7 @@ export function resumenIndice(ev) {
   return {
     imc: ev.comp?.imc ? Math.round(ev.comp.imc * 10) / 10 : null,
     riesgo: ev.categoria?.id || null,
-    glp1: ev.glp1?.veredicto || null,
+    glp1: null, // 23-12-2026: ya no se calcula (borra el dato viejo del índice)
     completo: ev.completitud.pct,
   };
 }

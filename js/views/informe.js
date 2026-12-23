@@ -19,7 +19,6 @@ const ETQ = Object.fromEntries([...Object.values(PAT).flat(), ...SINT, ...FAM].m
 const TABACO = { nunca: 'No fuma', ex: 'Ex fumador/a', actual: 'Fuma actualmente' };
 const ALCOHOL = { no: 'No consume', moderado: 'Moderado', riesgo: 'Más de 2 tragos por día' };
 const ESTADO = { alto: ['Alto', 'alto'], bajo: ['Bajo', 'bajo'], limite: ['Limítrofe', 'limite'], ok: ['Normal', 'ok'] };
-const VEREDICTO = { indicado: 'Candidato a tratamiento', precaucion: 'Candidato con precaución', 'no-indicado': 'No indicado por ahora', contraindicado: 'Contraindicado' };
 const pct = (v) => (Number.isFinite(v) ? `${fmt(v)} %` : '—');
 const conU = (v, u, d = 1) => (Number.isFinite(v) ? `${fmt(v, d)} ${u}` : '—');
 const unir = (items) => items.map((t) => String(t).trim().replace(/[.;]+$/, '')).join('; ');
@@ -165,20 +164,8 @@ function armar({ ev, F, medico, ops }) {
     ], { anchos: ['52%', '24%', '24%'] }), Number.isFinite(ev.framingham) ? h('p.inf-nota', `Framingham 2008 (riesgo cardiovascular global a 10 años): ${pct(ev.framingham)}.`) : null,
     ...(pr.avisos || []).map((a) => h('p.inf-nota', a))) : null);
 
-  // 8. Tratamiento farmacológico de la obesidad
-  const g = ev.glp1, plan = F.pac.plan;
-  if (g) {
-    const opc = (g.opciones || []).slice(0, 3);
-    const ci = [...(g.contraindicaciones?.absolutas || []).map((x) => ['Absoluta', x.texto, x.conducta || '']), ...(g.contraindicaciones?.relativas || []).map((x) => ['Relativa', x.texto, x.conducta || ''])];
-    sec('Agonistas de GLP-1 / GIP',
-      kv([['Evaluación', `${VEREDICTO[g.veredicto] || g.titulo}`], ['Resumen', g.resumen || '—'], ...(g.objetivo ? [['Objetivo de peso', `−${g.objetivo.pct} % (≈ ${fmt(g.objetivo.peso)} kg)`]] : [])], 1),
-      opc.length && g.veredicto !== 'contraindicado' ? h('div.inf-sub', h('h3', 'Opciones ordenadas por conveniencia'), tabla(['Fármaco', 'Vía', 'Mantenimiento', 'Fundamento'],
-        opc.map((o) => [`${o.farmaco.generico} (${o.farmaco.comercial})`, o.farmaco.via, o.farmaco.mantenimiento || '', (o.porque || []).join(' ')]), { anchos: ['20%', '20%', '28%', '32%'], chica: true })) : null,
-      ci.length ? h('div.inf-sub', h('h3', 'Contraindicaciones'), tabla(['Tipo', 'Motivo', 'Conducta'], ci, { anchos: ['14%', '36%', '50%'], chica: true })) : null,
-      g.interacciones?.length ? h('div.inf-sub', h('h3', 'Interacciones con la medicación actual'), tabla(['Medicamento', 'Severidad', 'Efecto', 'Conducta'],
-        g.interacciones.map((i) => [i.farmaco, i.severidad ? i.severidad[0].toUpperCase() + i.severidad.slice(1) : '', i.efecto, i.conducta]), { anchos: ['20%', '12%', '34%', '34%'], chica: true })) : null,
-      plan?.farmaco ? planActual(plan) : null);
-  }
+  // 8. Tratamiento que ya indicó un médico (la app no sugiere fármacos para el peso)
+  if (F.pac.plan?.farmaco) sec('Tratamiento indicado', planActual(F.pac.plan));
 
   // 9. Plan integral
   const pl = ev.plan;

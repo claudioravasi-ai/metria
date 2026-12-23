@@ -156,7 +156,7 @@ export function cuposDe(dia) {
 }
 
 /** Horarios libres para un estudio en una fecha: cada opción trae la lista de cupos que ocupa. */
-export function horariosLibres(dia, ocupados = {}, tipo, { ahora = Date.now(), fecha } = {}) {
+export function horariosLibres(dia, ocupados = {}, tipo, { ahora = Date.now(), fecha, margen = 120 } = {}) {
   const cupos = cuposDe(dia);
   const n = ESTUDIOS[tipo]?.cupos || 1;
   const hoy = diaISO(ahora);
@@ -167,7 +167,7 @@ export function horariosLibres(dia, ocupados = {}, tipo, { ahora = Date.now(), f
     // los cupos tienen que ser seguidos (sin huecos) y estar libres
     const seguidos = tramo.every((c, k) => !k || aMin(c) - aMin(tramo[k - 1]) === Math.max(10, +dia.minutos || 30));
     if (!seguidos || tramo.some((c) => ocupados?.[c])) continue;
-    if (fecha === hoy && aMin(tramo[0]) <= minAhora + 120) continue; // no se reserva con menos de 2 h
+    if (fecha === hoy && aMin(tramo[0]) <= minAhora + margen) continue; // el paciente no reserva con menos de 2 h; el médico sí puede (margen 0)
     out.push({ hora: tramo[0], cupos: tramo });
   }
   return out;
@@ -203,6 +203,13 @@ export function proximoLibre(agenda, ocupacion, tipo, { ahora = Date.now(), desp
 /* ---------- Recordatorio (48 h antes) ---------- */
 export const inicioTurno = (t) => new Date(`${t.fecha}T${hora(t.hora)}:00`).getTime();
 /** Turnos confirmados que empiezan dentro de las próximas 48 h. */
+/* Cancelar un turno confirmado con menos de 48 h y sin razón médica traba el próximo pedido hasta 30 días
+   después de la fecha del turno original (23-12-2026). El médico lo puede destrabar. */
+export const DIAS_TRABA = 30;
+export const diaDestrabe = (t) => diaISO(new Date(`${t.fecha}T12:00:00`).getTime() + DIAS_TRABA * MS_DIA);
+export const trabado = (t, hoy) => t?.estado === 'cancelado' && t.cancelacion?.medica === false && !t.destrabado && hoy < diaDestrabe(t);
+/** Día desde el que el paciente puede volver a pedir turno (null = ya puede). */
+export const trabaHasta = (turnos, hoy) => Object.values(turnos || {}).filter((t) => trabado(t, hoy)).map(diaDestrabe).sort().at(-1) || null;
 export const dentroDe48h = (t, ahora = Date.now()) => t?.estado === 'confirmado' && inicioTurno(t) > ahora && inicioTurno(t) - ahora <= 48 * 3600000;
 export function faltaTexto(t, ahora = Date.now()) {
   const hs = Math.round((inicioTurno(t) - ahora) / 3600000);
@@ -256,16 +263,43 @@ export const normalizarCodigo = (c) => {
 
 /* ---------- Estados ---------- */
 export const ESTADOS = {
+  pedido: { nombre: 'Por confirmar', tono: 'aviso', texto: 'Recibimos tu pedido y te guardamos el horario. Todavía NO está confirmado: tu médico lo revisa y te avisa por correo.' },
   confirmado: { nombre: 'Confirmado', tono: 'ok', texto: 'Tu turno está confirmado. Presentate en Admisión con este código.' },
-  reprogramado: { nombre: 'Reprogramado', tono: 'aviso', texto: 'Tu turno se reprogramó automáticamente para el próximo día disponible.' },
+  condiciones: { nombre: 'En condiciones', tono: 'ok', texto: 'Confirmado por tu médico y autorizado en Admisión y Egresos: está todo listo para hacerlo ese día.' },
+  reprogramado: { nombre: 'Reprogramado', tono: 'aviso', texto: 'Tu turno cambió de día u hora. Vale la fecha y la hora que ves acá.' },
   suspendido: { nombre: 'Suspendido', tono: 'peligro', texto: 'Tu turno se suspendió. En cuanto haya un lugar libre, la app lo reprograma sola y te avisa por correo.' },
   admitido: { nombre: 'Admitido', tono: 'info', texto: 'Ya pasaste por Admisión: estás autorizado para el estudio.' },
   realizado: { nombre: 'Realizado', tono: 'ok', texto: 'El estudio ya se realizó. El informe te llega por la sección Estudios.' },
   cancelado: { nombre: 'Cancelado', tono: 'neutro', texto: 'Este turno fue cancelado.' },
 };
 /** Estado para mostrar: un turno confirmado que se movió se ve como «Reprogramado». */
-export const estadoVisible = (t) => (t?.estado === 'confirmado' && t.reprogramaciones ? 'reprogramado' : t?.estado || 'confirmado');
-export const turnoActivo = (t) => ['confirmado', 'suspendido', 'admitido'].includes(t?.estado);
+/** «En condiciones» = confirmado por el médico Y autorizado en Admisión y Egresos (23-12-2026). */
+export const estadoVisible = (t) => (t?.estado === 'confirmado' && t.autorizado ? 'condiciones' : t?.estado === 'confirmado' && t.reprogramaciones ? 'reprogramado' : t?.estado || 'confirmado');
+/* ---------- Orden médica que sube el paciente (23-12-2026) ---------- */
+export const MAX_ORDENES = 4;
+/** Estudios del turno que todavía no tienen orden médica cargada: [] = completa. En un turno doble alcanza con una orden de las dos o una de cada una. */
+export function ordenFalta(t) {
+  const pide = t?.tipo === 'doble' ? ['veda', 'vcc'] : [t?.tipo];
+  const hay = Object.values(t?.ordenMedica || {}).filter(Boolean).flatMap((o) => (o.para === 'doble' ? ['veda', 'vcc'] : [o.para]));
+  return pide.filter((x) => !hay.includes(x));
+}
+/* ---------- Las tres firmas del consentimiento (23-12-2026, como en HRU) ----------
+   1) el paciente en la app, 2) el médico con su cuenta, 3) el paciente de puño y letra al llegar, con el DNI a la vista. */
+export function firmasConsentimiento(t) {
+  const paciente = t?.consentimiento?.huella ? t.consentimiento : null;
+  const { medico = null, presencial = null } = t?.firmasCons || {};
+  return { paciente, medico, presencial, n: [paciente, medico, presencial].filter(Boolean).length, completo: !!(medico && presencial) };
+}
+export const VINCULOS = ['Representante legal o apoyo', 'Cónyuge o conviviente', 'Hijo/a mayor de edad', 'Padre o madre', 'Hermano/a', 'Otro pariente', 'Allegado/a que lo acompaña'];
+/** Turno ya confirmado cuyo estudio el paciente todavía no pasó a autorizar por Admisión y Egresos. */
+export const faltaAutorizar = (t) => t?.estado === 'confirmado' && !t.autorizado;
+/** Motivo para mostrar: en un turno cancelado solo vale el que escribió el consultorio al cancelar. */
+export const motivoVisible = (t) => (t?.estado === 'cancelado' && !t.cancelo ? null : t?.motivo || null);
+export const turnoActivo = (t) => ['pedido', 'confirmado', 'suspendido', 'admitido'].includes(t?.estado);
+/** ¿Falta que el médico lo valide? (23-12-2026: ningún turno se confirma solo). «sinValidar» lo recuerda si se suspende antes de confirmarlo. */
+export const sinValidar = (t) => t?.estado === 'pedido' || (t?.estado === 'suspendido' && !!t.sinValidar);
+/** Ocupación del día sin contar los cupos del propio turno (para moverlo de hora, también dentro del mismo día). */
+export const ocupacionSin = (ocupados = {}, id) => Object.fromEntries(Object.entries(ocupados || {}).filter(([, v]) => v !== id));
 
 /* ---------- Factores del paciente para adaptar los textos ---------- */
 export function factores(datos = {}, extra = {}) {
@@ -422,7 +456,7 @@ export function documentos({ paciente = {}, turno, datos = {}, config = {}, extr
     ['Alternativas', alternativas.join(' ')],
     ['Si no me hago el estudio', 'Puede demorarse el diagnóstico o el tratamiento de la causa de mis síntomas o no detectarse a tiempo lesiones precancerosas.'],
     ['Mis derechos', 'Recibí esta información por escrito antes del estudio y pude hacer preguntas. Puedo revocar este consentimiento en cualquier momento antes del estudio, sin expresar causa y sin que eso afecte mi atención (Ley 26.529, art. 10). El día del estudio el equipo médico puede ampliar esta información.'],
-    ['Declaración', `Yo, ${paciente.nombre || ''} ${paciente.apellido || ''}${paciente.dni ? `, DNI ${Number(paciente.dni).toLocaleString('es-AR')}` : ''}, declaro haber leído y comprendido esta información y autorizo al Dr./Dra. ${med.nombre || 'médico/a actuante'}${med.matricula ? ` (${med.matricula})` : ''} y a su equipo a realizar el estudio indicado el ${fechaLarga(turno.fecha)}.`],
+    ['Declaración', `Yo, ${paciente.nombre || ''} ${paciente.apellido || ''}${paciente.dni ? `, DNI ${Number(paciente.dni).toLocaleString('es-AR')}` : ''}, declaro haber leído y comprendido esta información y autorizo ${/^dr/i.test(med.nombre || '') ? 'a' : 'al Dr./Dra.'} ${med.nombre || 'médico/a actuante'}${med.matricula ? ` (${med.matricula})` : ''} y a su equipo a realizar el estudio indicado el ${fechaLarga(turno.fecha)}.`],
   ];
 
   return { estudio: e, resumen, pasos, recomendaciones: rec, consentimiento, fuentes: FUENTES, presentarse: hora(presentarse(turno.hora)) };

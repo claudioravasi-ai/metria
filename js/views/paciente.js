@@ -20,12 +20,14 @@ import { vistaTratamientoPaciente } from './tratamiento.js';
 import { vistaPrivacidad } from './legal.js';
 import { vistaManual } from './manual.js';
 import { vistaPlan } from './plan.js';
-import { vistaEndoPaciente, alEntrarEndo } from './endoscopia.js';
+import { endoscopias } from '../data/lumen.js';
+import { vistaMensajesPaciente, cerrarMensajes } from './mensajes.js';
+import { vistaEndoPaciente, alEntrarEndo, avisoAutorizar } from './endoscopia.js';
 import { tarjetaControlesPaciente } from './seguimiento.js';
 import { turnoActivo, estadoVisible, ESTADOS, ESTUDIOS, fechaCorta, hora as horaTurno, dentroDe48h, faltaTexto } from '../engine/endoscopia.js';
 
 // Lo digestivo y endoscópico primero; lo metabólico y cardiovascular, como complemento
-const ITEMS = ['inicio', 'endoscopia', 'estudios', 'datos', 'plan', 'metabolismo', 'cuerpo', 'corazon', 'laboratorio', 'tratamiento', 'privacidad', 'ayuda'];
+const ITEMS = ['inicio', 'endoscopia', 'estudios', 'datos', 'mensajes', 'plan', 'metabolismo', 'cuerpo', 'corazon', 'laboratorio', 'tratamiento', 'privacidad', 'ayuda'];
 const COMPLEMENTOS = ['plan', 'metabolismo', 'cuerpo', 'corazon', 'laboratorio', 'tratamiento'];
 const PRINCIPALES = ['inicio', 'endoscopia', 'estudios', 'datos'];
 
@@ -36,7 +38,9 @@ export function appPaciente(perfil, { onSalir }) {
   let form = null, pendiente = false, programado = false, inicioVisto = false;
   const bajas = [];
 
-  const seccion = () => { const s = location.hash.slice(1); return ITEMS.includes(s) ? s : 'inicio'; };
+  // «Tratamiento» solo existe si un médico ya cargó un plan
+  const items = () => ITEMS.filter((i) => i !== 'tratamiento' || S.pac.plan);
+  const seccion = () => { const s = location.hash.slice(1); return items().includes(s) ? s : 'inicio'; };
   const ir = (id) => { if (location.hash.slice(1) === id) render(); else location.hash = id; };
 
   // Si la persona está escribiendo, el cambio que llega de otro equipo espera a que salga del campo
@@ -64,7 +68,10 @@ export function appPaciente(perfil, { onSalir }) {
     if (seccion() !== 'datos') programar();
   }));
   // Turnos de endoscopia: los del paciente, la configuración y las fechas abiertas (sin datos de otros pacientes)
-  bajas.push(B.escuchar(`turnosEndo/${uid}`, (v) => { S.turnos = v || {}; if (['endoscopia', 'inicio'].includes(seccion())) programar(); }));
+  bajas.push(B.escuchar(`turnosEndo/${uid}`, (v) => { S.turnos = v || {}; if (['endoscopia', 'inicio', 'estudios'].includes(seccion())) programar(); }));
+  bajas.push(B.escuchar(`estudiosLumen/${uid}`, (v) => { S.lumen = v || {}; if (seccion() !== 'datos') programar(); }));
+  bajas.push(B.escuchar(`estudiosLumenLlave/${uid}`, (v) => { S.lumenLlaves = v || {}; if (seccion() === 'estudios') programar(); }));
+  bajas.push(B.escuchar(`mensajesEstado/${uid}`, (v) => { S.msj = v; if (seccion() !== 'datos') programar(); }));
   bajas.push(B.escuchar(`seguimiento/${uid}`, (v) => { S.seg = v; if (['endoscopia', 'inicio'].includes(seccion())) programar(); }));
   bajas.push(B.escuchar(`esperaEndo/${uid}`, (v) => { S.espera = v; if (['endoscopia', 'inicio'].includes(seccion())) programar(); }));
   bajas.push(B.escuchar('esperaAnon', (v) => { S.esperaAnon = v || {}; if (seccion() === 'endoscopia') programar(); }));
@@ -111,18 +118,20 @@ export function appPaciente(perfil, { onSalir }) {
       case 'laboratorio': contenido = seccionLaboratorio(ev, { rol: 'paciente', irDatos }); break;
       case 'plan': contenido = vistaPlan(ev, { rol: 'paciente' }); break;
       case 'tratamiento': contenido = vistaTratamientoPaciente({ ev, plan: S.pac.plan, tolerancia: S.pac.tolerancia, uid }); break;
-      case 'estudios': contenido = vistaEstudiosPaciente({ uid, estudios: S.estudios, compartidos: S.compartidos, lecturas: S.lecturas, permisoIA: S.permisoIA }); break;
+      case 'estudios': contenido = vistaEstudiosPaciente({ uid, estudios: S.estudios, compartidos: S.compartidos, lecturas: S.lecturas, permisoIA: S.permisoIA, lumen: S.lumen, llaves: S.lumenLlaves, turnos: S.turnos }); break;
       case 'endoscopia': contenido = vistaEndoPaciente({ uid, perfil: S.perfil, pac: S.pac, turnos: S.turnos, config: S.endoConfig, agenda: S.agenda, ocupacion: S.ocupacion, espera: S.espera, esperaAnon: S.esperaAnon, seg: S.seg, render: programar }); break;
+      case 'mensajes': contenido = vistaMensajesPaciente({ uid, perfil: S.perfil, estado: S.msj, render: programar }); break;
       case 'privacidad': contenido = vistaPrivacidad({ uid, perfil: S.perfil, auditoria: S.auditoria, estudios: S.estudios }); break;
       case 'ayuda': contenido = vistaManual('paciente'); break;
       default: contenido = inicio(ev);
     }
     if (id !== 'datos') form = null;
+    if (id !== 'mensajes') cerrarMensajes();
     const nuevos = Object.values(S.estudios).filter((m) => estadoEstudio(m).id === 'nuevo').length;
     const scroll = window.scrollY;
     const mismo = document.getElementById('contenido')?.dataset.sec === id;
     montar(document.getElementById('app'), marco({
-      items: ITEMS.map((i) => ({ id: i, grupo: COMPLEMENTOS.includes(i) ? 'Complementos' : ['privacidad', 'ayuda'].includes(i) ? 'Tu cuenta' : null, badge: i === 'estudios' && nuevos ? nuevos : i === 'endoscopia' && Object.values(S.turnos).filter(turnoActivo).length ? Object.values(S.turnos).filter(turnoActivo).length : null })),
+      items: items().map((i) => ({ id: i, grupo: COMPLEMENTOS.includes(i) ? 'Complementos' : ['privacidad', 'ayuda'].includes(i) ? 'Tu cuenta' : null, badge: i === 'mensajes' && S.msj?.paraPaciente ? 1 : i === 'estudios' && nuevos ? nuevos : i === 'endoscopia' && Object.values(S.turnos).filter(turnoActivo).length ? Object.values(S.turnos).filter(turnoActivo).length : null })),
       principales: PRINCIPALES, actual: id, onIr: ir, onSalir: salir,
       usuario: `${S.perfil.nombre} ${S.perfil.apellido}`, rolTexto: 'Paciente',
       extraTop: barraDemo(programar), contenido,
@@ -141,7 +150,9 @@ export function appPaciente(perfil, { onSalir }) {
     const porVencer = lista.filter(([, m]) => estadoEstudio(m).id === 'descargado');
     if (nuevos.length) avisos.push(aviso('ok', h('span', h('strong', `Tenés ${nuevos.length === 1 ? 'un estudio nuevo' : nuevos.length + ' estudios nuevos'}. `), h('button.btn-link', { type: 'button', onclick: () => ir('estudios') }, 'Ver y descargar'))));
     for (const [, m] of porVencer) avisos.push(aviso('aviso', h('span', `«${m.titulo}» se borra en ${duracion(estadoEstudio(m).resta)}. ¿Lo guardaste en tu dispositivo?`)));
+    if (S.msj?.paraPaciente) avisos.push(aviso('ok', h('span', h('strong', 'El consultorio respondió tu mensaje. '), h('button.btn-link', { type: 'button', onclick: () => ir('mensajes') }, 'Leer la respuesta'))));
     if (S.espera?.oferta?.vence > B.ahora()) avisos.push(aviso('ok', h('span', h('strong', '¡Se liberó un lugar para tu estudio! '), h('button.btn-link', { type: 'button', onclick: () => ir('endoscopia') }, 'Miralo y tomalo'))));
+    for (const [id, t] of Object.entries(S.turnos)) if (t.fecha >= hoyISO(B.ahora())) { const a = avisoAutorizar(uid, id, t); if (a) avisos.push(a); }
     for (const t of Object.values(S.turnos).filter((x) => dentroDe48h(x, B.ahora()))) avisos.push(aviso('aviso', h('span', h('strong', `Tu ${ESTUDIOS[t.tipo].corto} es ${faltaTexto(t, B.ahora())} a las ${horaTurno(t.hora)}. `), h('button.btn-link', { type: 'button', onclick: () => ir('endoscopia') }, 'Repasá la preparación'))));
     if (ev.completitud.pct < 60) avisos.push(aviso('info', h('span', `Tu ficha está al ${ev.completitud.pct} %. `, h('button.btn-link', { type: 'button', onclick: () => ir('datos') }, 'Completala'), ' para que los cálculos sean precisos.')));
     const plan = S.pac.plan;
@@ -174,6 +185,7 @@ export function appPaciente(perfil, { onSalir }) {
       puertasPortal(lista.length, nuevos.length),
       h('div.bento',
         tile('datos', 'Mis datos', h('strong.num', `${ev.completitud.pct} %`), ev.completitud.faltan.length ? `Falta: ${ev.completitud.faltan.slice(0, 2).join(', ')}` : 'Completo'),
+        tile('mensajes', 'Mensajes', h('strong', S.msj?.paraPaciente ? 'Respuesta nueva' : 'Escribir'), 'Solo dudas administrativas'),
         tile('privacidad', 'Privacidad', h('strong', 'Protegida'), 'Quién vio tus datos')),
       h('section.bloque-extra',
         h('div.bloque-extra-cab', h('h2', 'Complementos'), h('p', 'Metabolismo, cuerpo y corazón: un agregado para cuidarte también por fuera de lo digestivo.')),
@@ -182,7 +194,7 @@ export function appPaciente(perfil, { onSalir }) {
         tile('metabolismo', 'Metabolismo', ev.ener ? h('span', cifra(ev.ener.tmb, fmt0), h('small', ' kcal basal')) : '—', ev.ener ? `Gasto total ≈ ${fmt0(ev.ener.get)} kcal/día` : 'Faltan datos'),
         tile('corazon', 'Corazón', ev.categoria ? h('strong', { style: { color: ev.categoria.color } }, ev.categoria.nombre) : '—', p.ok ? `${fmt(p.cvd10, 1)} % de riesgo a 10 años` : 'Completá presión y colesterol', null, true),
         tile('laboratorio', 'Laboratorio', ev.labsInt.length ? h('span', cifra(ev.labsInt.length - labsMal, fmt0), h('small', ` de ${ev.labsInt.length} en rango`)) : '—', ev.labs.fecha ? `Análisis del ${fecha(ev.labs.fecha)}` : 'Sin análisis cargados'),
-        tile('tratamiento', 'Tratamiento', plan?.estado === 'activo' ? h('strong', GL.farmaco(plan.farmaco)?.comercial || 'Activo') : h('strong', 'Sin plan'), plan?.estado === 'activo' ? `Desde el ${fecha(plan.inicio)}` : 'Orientación según tus datos'),
+        plan ? tile('tratamiento', 'Tratamiento', h('strong', GL.farmaco(plan.farmaco)?.comercial || 'Plan'), plan.estado === 'activo' ? `Desde el ${fecha(plan.inicio)}` : `Plan ${plan.estado}`) : null,
         tile('plan', 'Plan integral', ev.plan?.dieta ? h('span', cifra(ev.plan.dieta.kcal, fmt0), h('small', ' kcal/día')) : h('strong', '—'), ev.plan?.dieta ? ev.plan.dieta.patron : 'Completá tus datos'),
         )),
       tarjeta('Varios equipos a la vez', { icono: 'dispositivos', clase: 'card--sutil' }, h('p.ayuda', 'Podés usar la app en el teléfono, la tablet y la computadora al mismo tiempo: los cambios se sincronizan solos.')));
@@ -191,10 +203,11 @@ export function appPaciente(perfil, { onSalir }) {
   /** Las dos opciones principales del portal: descargar estudios o pedir un turno de endoscopia. */
   function puertasPortal(nEst, nNuevos) {
     const prox = Object.values(S.turnos).filter(turnoActivo).sort((a, b) => a.fecha.localeCompare(b.fecha))[0];
+    const nEndo = endoscopias(S.lumen, S.turnos).length;
     const op = (id, titulo, texto, extra, cta) => inclinar(h('button.portal-op', { type: 'button', style: estiloSeccion(id), onclick: () => ir(id) },
       h('span.portal-op-ico', icono(SECCIONES[id].icono, { tam: 28 })), h('div', h('strong', titulo), h('p', texto), extra), h('span.portal-op-ir', cta, icono('flechaDer', { tam: 16 }))), 5);
     return h('div.portal-ops',
-      op('estudios', 'Descargar mis estudios', nEst ? `${nEst} ${nEst === 1 ? 'estudio disponible' : 'estudios disponibles'}` : 'Cuando tu médico cargue un estudio, aparece acá.', nNuevos ? chip(`${nNuevos} nuevo${nNuevos > 1 ? 's' : ''}`, 'ok') : null, 'Ver estudios'),
+      op('estudios', 'Descargar mis estudios', [nEst ? `${nEst} ${nEst === 1 ? 'estudio disponible' : 'estudios disponibles'}` : null, nEndo ? `${nEndo} ${nEndo === 1 ? 'endoscopía' : 'endoscopías'}` : null].filter(Boolean).join(' · ') || 'Cuando tu médico cargue un estudio, aparece acá.', nNuevos ? chip(`${nNuevos} nuevo${nNuevos > 1 ? 's' : ''}`, 'ok') : null, 'Ver estudios'),
       op('endoscopia', 'Turno de endoscopia', prox ? `${ESTUDIOS[prox.tipo].corto} · ${fechaCorta(prox.fecha)} · ${horaTurno(prox.hora)} h` : 'Endoscopia alta, baja o ambas: pedilo en 4 pasos.', prox ? chip(ESTADOS[estadoVisible(prox)].nombre, ESTADOS[estadoVisible(prox)].tono) : null, prox ? 'Ver mi turno' : 'Solicitar turno'));
   }
 

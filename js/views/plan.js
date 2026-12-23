@@ -1,6 +1,6 @@
 /* ============================================================
-   Plan integral: alimentación, actividad, tratamiento sugerido,
-   interacciones, efectos adversos y seguimiento.
+   Plan integral: alimentación, actividad, tratamiento sugerido
+   y seguimiento (sin fármacos para bajar de peso).
    - Médico: todo, con dosis y tiempos, más el análisis con IA (opcional).
    - Paciente: alimentación, actividad y controles; los fármacos aparecen
      solo como "temas para hablar con tu médico" (sin dosis, Ley 17.132).
@@ -9,7 +9,6 @@
 import { h } from '../core/dom.js';
 import { icono } from '../core/iconos.js';
 import { heroe, tarjeta, chip, aviso, toast, vacio, plegable } from '../core/ui.js';
-import * as GL from '../engine/glp1.js';
 import { analizarConIA, guardarNota, backend } from '../data/servicio.js';
 
 const PRIO = { alta: ['Prioridad alta', 'peligro'], media: ['Sugerido', 'aviso'], baja: ['A considerar', 'info'] };
@@ -51,20 +50,11 @@ export function vistaPlan(ev, { rol, pacUid, medico } = {}) {
         h('header', chip(...PRIO[t.prioridad] || PRIO.media), h('strong', t.titulo)),
         lista(t.detalle, '.lista--chica'), t.fuente ? h('small.ayuda', `Fuente: ${t.fuente}`) : null))) : h('p.ayuda', 'Sin cambios de medicación sugeridos con los datos actuales.'),
       h('p.ayuda', 'Sugerencias automáticas basadas en guías vigentes. La indicación y la receta (plataforma registrada, Ley 27.553) son del médico tratante.')));
-    const g = ev.glp1;
-    if (g?.interacciones?.length || g?.obesogenos?.length) {
-      bloques.push(tarjeta('Interacciones con lo que toma', { icono: 'pildora' },
-        ...(g.interacciones || []).map((i) => h(`div.inter.inter--${i.severidad}`, h('div.inter-cab', chip(i.severidad, i.severidad === 'alta' ? 'peligro' : i.severidad === 'moderada' ? 'aviso' : 'info'), h('strong', i.farmaco)), h('p', i.efecto), h('p.inter-conducta', icono('flechaDer', { tam: 14 }), i.conducta))),
-        ...(g.obesogenos || []).map((o) => aviso('info', `${o.farmaco}: ${o.texto}`))));
-    }
-    bloques.push(tarjeta('Efectos adversos posibles (agonistas de GLP-1 / GIP)', { icono: 'alerta' },
-      h('div.ea', grupo('Muy frecuentes', g.efectos.muyFrecuentes, 'alto'), grupo('Frecuentes', g.efectos.frecuentes, 'medio'), grupo('Raros', g.efectos.raros, 'bajo'))));
   } else {
     const temas = pl.tratamiento.map((t) => t.titulo.replace(/ — .*/, ''));
     bloques.push(tarjeta('Para hablar con tu médico', { icono: 'estetoscopio', seccion: 'tratamiento' },
       temas.length ? lista(temas) : h('p', 'Con tus datos actuales no surgen cambios de medicación para conversar.'),
       h('p.ayuda', 'Son temas que la app detectó con tus datos. La decisión, el medicamento y la dosis los define tu médico.')));
-    bloques.push(h('section.card.alarmas', h('header.card-cab', h('span.card-ico', icono('alerta', { tam: 18 })), h('h3', 'Consultá de inmediato si tenés…')), lista(GL.ALARMAS)));
   }
 
   bloques.push(tarjeta('Controles', { icono: 'calendario' },
@@ -83,13 +73,12 @@ export function vistaPlan(ev, { rol, pacUid, medico } = {}) {
   if (med) bloques.push(tarjetaIA(ev, pacUid, medico));
 
   return h('div.seccion',
-    heroe('plan', 'Plan integral', med ? 'Alimentación, actividad, tratamiento, interacciones y seguimiento — calculado con todos los datos de la ficha' : 'Tu alimentación, tu actividad y tus controles, calculados con tus datos'),
+    heroe('plan', 'Plan integral', med ? 'Alimentación, actividad, tratamiento y seguimiento — calculado con todos los datos de la ficha' : 'Tu alimentación, tu actividad y tus controles, calculados con tus datos'),
     ...bloques);
 }
 
 const macro = (t, v, c) => h('div.macro', { style: { '--m': c } }, h('small', t), h('strong', v));
 const dato = (t, v, ic) => h('div.plan-dato', icono(ic, { tam: 18 }), h('div', h('small', t), h('strong', v)));
-const grupo = (t, l, tono) => h(`div.ea-grupo.ea-grupo--${tono}`, h('h4', t), h('ul', ...l.map(([n, d]) => h('li', h('strong', n), d ? h('small', d) : null))));
 
 /* ---------- Análisis con IA (segunda opinión para el médico) ---------- */
 function tarjetaIA(ev, pacUid, medico) {

@@ -142,6 +142,9 @@ function puedeLeer(ruta) {
   const med = r.tipo === 'medico' && r.aprobado;
   switch (a) {
     case 'endoConfig': case 'agendaEndo': case 'ocupacionEndo': case 'esperaAnon': return true;
+    case 'ordenMedicaArchivos': return !!b && (med || b === sesion.uid);
+    case 'estudiosLumenLlave': return b === sesion.uid;
+    case 'estudiosLumen': case 'mensajes': case 'mensajesEstado': return med || b === sesion.uid;
     case 'turnosEndo': case 'esperaEndo': return med || (b === sesion.uid);
     case 'enviosEndo': return med;
     case 'medicos': return b === sesion.uid || r.titular || (med && !!b);
@@ -179,7 +182,8 @@ function puedeEscribir(ruta, valor) {
   const propio = b === sesion.uid;
   switch (a) {
     case 'endoConfig': case 'agendaEndo': return med;
-    case 'esperaEndo': return med || propio;
+    case 'esperaEndo': case 'mensajesEstado': case 'estudiosLumen': case 'estudiosLumenLlave': return med || propio;
+    case 'mensajes': return !c ? r.titular && valor === null : !arbol.mensajes?.[b]?.[c] && ((med && valor?.de === 'medico') || (propio && valor?.de === 'paciente' && !!arbol.mensajesEstado?.[b]?.acepto));
     case 'enviosEndo': return med || (!!valor && !c && !arbol.enviosEndo?.[b] && valor.pac === sesion.uid && valor.estado === 'pendiente');
     case 'esperaAnon': return med || (valor !== null && !arbol.esperaAnon?.[b]) || (valor === null && arbol.esperaEndo?.[sesion.uid]?.anon === b);
     case 'ocupacionEndo': {
@@ -193,14 +197,14 @@ function puedeEscribir(ruta, valor) {
       if (med) return true;
       if (!propio) return false;
       const t = arbol.turnosEndo?.[b]?.[c];
-      if (!t) return !d && valor !== null; // alta del turno
-      return (d === 'estado' && valor === 'cancelado') || d === 'historial';
+      if (!t) return !d && valor !== null && valor.estado === 'pedido' && !valor.firmasCons; // alta: el paciente solo pide, confirma el médico
+      return (d === 'estado' && valor === 'cancelado') || (d === 'cancelacion' && !t.cancelacion) || d === 'historial' || (d === 'autorizado' && typeof valor === 'number') || (d === 'autorizadoPor' && valor === 'paciente') || (d === 'ordenMedica' && (valor === null || ['pedido', 'confirmado', 'suspendido'].includes(t.estado)));
     }
     case 'estadoTurno': {
       if (med) return true;
       const e = arbol.estadoTurno?.[b];
-      if (!e) return !!valor && !c; // se crea junto con el turno
-      return !!arbol.turnosEndo?.[sesion.uid]?.[e.t] && ((c === 'estado' && valor === 'cancelado') || c === 'actualizado');
+      if (!e) return !!valor && !c && valor.estado === 'pedido'; // se crea junto con el turno
+      return !!arbol.turnosEndo?.[sesion.uid]?.[e.t] && ((c === 'estado' && valor === 'cancelado') || c === 'actualizado' || (c === 'autorizado' && valor === true));
     }
     case 'medicos': return propio || r.titular;
     case 'medicosEstado': return r.titular || (propio && !arbol.medicosEstado?.[b] && valor === 'pendiente');
@@ -235,6 +239,7 @@ function puedeEscribir(ruta, valor) {
       if (!d && valor === null) return vencido(meta);
       return false;
     }
+    case 'ordenMedicaArchivos': return valor === null ? med || propio : propio && ['pedido', 'confirmado', 'suspendido'].includes(arbol.turnosEndo?.[b]?.[c]?.estado) && /^o[0-3]$/.test(d) && valor.length <= 420000;
     case 'estudiosVenc': return med || (propio && valor !== null) || (propio && valor === null && vencido(arbol.estudios?.[b]?.[c]));
     case 'estudiosArchivos': return med || (propio && valor === null && vencido(arbol.estudios?.[b]?.[c]));
     default: return false;
@@ -250,7 +255,7 @@ export function vencido(meta) {
 const denegado = (ruta) => Object.assign(new Error(`Permiso denegado: ${partes(ruta)[0]}`), { code: 'PERMISSION_DENIED' });
 
 /* ---------- Archivos (almacén aparte) ---------- */
-const esArchivo = (ruta) => partes(ruta)[0] === 'estudiosArchivos';
+const esArchivo = (ruta) => ['estudiosArchivos', 'ordenMedicaArchivos'].includes(partes(ruta)[0]);
 async function leerArchivo(ruta) {
   const ps = partes(ruta);
   if (ps.length === 4) return tx('archivos', 'readonly', (s) => req(s.get(ps.join('/'))));
@@ -437,6 +442,26 @@ export async function registrar(email, clave) {
 
 /* Pacientes: código de un solo uso por correo (en la demo el "correo" se muestra en pantalla) */
 const codigos = new Map();
+/* Admisión y Egresos en la demo: lo mismo que hace el servidor (acá la clave queda en este navegador). */
+const errAdm = (c) => Object.assign(new Error(c), { code: `codigo/${c}` });
+export async function guardarClaveAdmision(clave) { localStorage.setItem('metria-demo-clave-admision', clave.trim()); }
+export async function autorizarAdmision(codigo, clave, paso) {
+  const buena = localStorage.getItem('metria-demo-clave-admision');
+  if (!buena) throw errAdm('sin-clave');
+  if (clave.trim() !== buena) throw errAdm('clave');
+  const id = arbol.estadoTurno?.[codigo]?.t;
+  const pac = Object.keys(arbol.turnosEndo || {}).find((p) => arbol.turnosEndo[p]?.[id]?.codigo === codigo);
+  const t = pac && arbol.turnosEndo[pac][id];
+  if (!t || !['pedido', 'confirmado'].includes(t.estado)) throw errAdm('turno');
+  if (paso === 'autorizar' && t.autorizadoPor !== 'admision') {
+    const r = `turnosEndo/${pac}/${id}`;
+    poner(`${r}/autorizado`, ahora()); poner(`${r}/autorizadoPor`, 'admision');
+    poner(`${r}/historial/adm${ahora()}`, { cuando: ahora(), que: 'Autorizado por Admisión y Egresos (con el QR y la clave del sector)', por: 'admision' });
+    poner(`estadoTurno/${codigo}/autorizado`, true); poner(`estadoTurno/${codigo}/actualizado`, ahora());
+    await confirmar([r, `estadoTurno/${codigo}`]);
+  }
+  return { nombre: t.paciente?.n || '', dni3: String(arbol.pacientes?.[pac]?.perfil?.dni || '').slice(-3), estado: t.estado, autorizado: arbol.turnosEndo[pac][id].autorizadoPor === 'admision' };
+}
 export async function pedirCodigo(email) {
   const e = normEmail(email);
   const previo = codigos.get(e);

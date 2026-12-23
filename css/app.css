@@ -1425,9 +1425,9 @@ article.req { display: grid; gap: 12px; align-content: start; padding: 18px; bor
   background: hsl(calc(var(--i) * 47), 90%, 58%); animation: caer calc(2.2s + var(--i) * 0.05s) cubic-bezier(.3,.6,.4,1) calc(var(--i) * 0.04s) forwards; }
 @keyframes caer { to { transform: translateY(110vh) rotate(calc(var(--i) * 70deg)); opacity: .2; } }
 @media (prefers-reduced-motion: reduce) { .confeti, .ticket { animation: none; } .confeti { display: none; } }
-.turno-bloque { display: grid; gap: 12px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+.turno-bloque { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
 .linea-estado { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13.5px; }
-.linea-estado li { display: grid; grid-template-columns: 120px 1fr; gap: 10px; } .linea-estado time { color: var(--text-3); }
+.linea-estado li { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; } @media (max-width: 400px) { .linea-estado li { grid-template-columns: 1fr; gap: 0; } } .linea-estado time { color: var(--text-3); }
 .turnos-pasados { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .turnos-pasados li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .correo-demo { display: grid; gap: 12px; } .correo-demo section h4 { font-size: 14px; } .correo-demo ul { margin: 4px 0 0; padding-left: 18px; font-size: 13.5px; color: var(--text-2); }
@@ -1435,10 +1435,11 @@ article.req { display: grid; gap: 12px; align-content: start; padding: 18px; bor
 
 /* Médico */
 .endo-tabs .filtro { display: inline-flex; gap: 4px; align-items: center; }
-.endo-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.endo-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
 .endo-kpi { display: grid; gap: 2px; padding: 14px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); color: var(--c1); }
 .endo-kpi strong { font-size: 26px; color: var(--text); } .endo-kpi small { color: var(--text-2); }
-@media (max-width: 700px) { .endo-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .endo-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .endo-kpi:first-child { grid-column: 1 / -1; } }
+.cambiar-turno { margin: 14px 0; }
 .turnos-med { display: grid; gap: 10px; }
 .turno-med { display: grid; grid-template-columns: 76px 1fr; gap: 12px; padding: 14px; border-radius: 18px; border: 1px solid var(--line); background: var(--surface-2); border-left: 5px solid var(--c1); }
 .turno-med-hora { display: grid; align-content: start; } .turno-med-hora strong { font-size: 20px; } .turno-med-hora small { color: var(--c1); font-weight: 750; }
@@ -1758,3 +1759,56 @@ article.req { display: grid; gap: 12px; align-content: start; padding: 18px; bor
 .enlace-activo { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); }
 .enlace-activo strong { display: block; font-size: 14px; }
 .enlace-activo small { color: var(--text-2); font-size: 12px; }
+
+/* Orden médica del turno (23-12-2026) */
+.orden-card { border: 2px solid color-mix(in srgb, #ec4899 45%, var(--line)); }
+.orden-lista { list-style: none; margin: 10px 0 14px; padding: 0; display: grid; gap: 10px; }
+.orden-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); }
+.orden-fila > div { flex: 1 1 170px; min-width: 0; }
+.orden-fila small { display: block; color: var(--text-2); overflow-wrap: anywhere; }
+.orden-fila .btn-link { min-height: 44px; justify-self: auto; }
+
+/* Las tres firmas del consentimiento (23-12-2026) */
+.firmas-cons { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 10px; }
+.firma-fila { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); color: var(--text-2); }
+.firma-fila > div { min-width: 0; flex: 1; } .firma-fila strong { display: block; color: var(--text); }
+.firma-fila small { overflow-wrap: anywhere; } .firma-fila--ok > svg { color: #16a34a; }
+.dni-marca { display: block; min-height: 20px; margin: 4px 0 8px; font-weight: 650; color: var(--peligro); }
+.dni-marca[data-ok="true"] { color: #15803d; }
+.firma-presencial .endo-sub { margin-top: 18px; }
+.firma-renglon { margin-top: 44px; padding-top: 6px; border-top: 1px solid currentColor; }
+.recordatorio--autorizar .btn { margin-top: 8px; }
+.panel-admision { width: 100%; margin: 14px 0; text-align: left; } .panel-admision > .btn { width: 100%; }
+.panel-admision form, .panel-admision:has(h2) { padding: 14px; border-radius: 16px; background: var(--surface-2); } .panel-admision:has(form) { padding: 0; background: none; }
+.panel-admision h2 { font-size: 18px; margin: 0 0 8px; } .panel-admision input[type=password] { font-size: 16px; }
+.lista-tardia { margin: 10px 0 14px; padding-left: 20px; display: grid; gap: 6px; }
+.check--tardia { margin: 8px 0; padding: 12px; border-radius: 12px; background: var(--surface-2); }
+.lista-tardias { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.lista-tardias li { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; } .lista-tardias li > div { flex: 1 1 200px; min-width: 0; } .lista-tardias small { display: block; color: var(--text-2); overflow-wrap: anywhere; }
+.tk-autorizado { display: inline-flex; align-items: center; gap: 10px; margin: 4px 0; padding: 6px 18px 6px 6px; border-radius: 99px; background: #15803d; color: #fff; border: 2px solid #fff; font-size: 18px; font-weight: 800; box-shadow: 0 4px 14px rgb(0 0 0 / .28); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.tk-autorizado i { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 50%; background: #fff; color: #15803d; } .tk-autorizado svg { stroke-width: 3.6; }
+.ticket--chico .tk-autorizado { font-size: 15px; padding-right: 12px; gap: 7px; } .ticket--chico .tk-autorizado i { width: 24px; height: 24px; }
+
+/* Mensajes con el consultorio (23-12-2026) */
+.msj-aviso { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 16px; background: var(--aviso-bg); color: var(--aviso); }
+.msj-aviso p { margin: 0; color: var(--text); } .msj-aviso svg { flex: none; }
+.msj-limites { margin: 0 0 14px; padding-left: 20px; display: grid; gap: 10px; }
+.msj-lista { list-style: none; margin: 0 0 14px; padding: 4px; display: flex; flex-direction: column; gap: 10px; max-height: 52vh; overflow-y: auto; }
+.msj { max-width: 86%; align-self: flex-start; padding: 10px 14px; border-radius: 16px 16px 16px 4px; background: var(--surface-2); }
+.msj--mio { align-self: flex-end; border-radius: 16px 16px 4px 16px; background: #0369a1; color: #fff; }
+.msj p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; } .msj small { font-size: 12px; } .msj--mio small { color: #e0f2fe; }
+.msj-redactar label { display: block; font-weight: 650; margin-bottom: 6px; } .msj-redactar textarea { width: 100%; font-size: 16px; }
+.msj-pie { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; }
+.msj-rapidas { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.msj-hilos { display: grid; gap: 10px; }
+.msj-hilo { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; padding: 14px 16px; text-align: left; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); color: var(--text); cursor: pointer; }
+.msj-hilo small { display: block; color: var(--text-2); } .msj-hilo > div { min-width: 0; }
+
+/* Endoscopías con informe en LUMEN (23-12-2026) */
+.endo-cuenta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; } .endo-cuenta > strong { font-size: 34px; line-height: 1; }
+.endo-tipos { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.endo-lista { list-style: none; margin: 14px 0; padding: 0; } .endo-lista li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 0; border-top: 1px solid var(--line); }
+.endo-lista li > div:first-child { flex: 1 1 200px; min-width: 0; } .endo-lista small { display: block; color: var(--text-2); font-size: 14px; }
+.endo-acc { display: flex; align-items: center; gap: 8px; } .endo-acc .btn-link { min-height: 44px; }
+.endo-sumar { display: grid; gap: 14px; } .endo-leer { display: flex; flex-wrap: wrap; gap: 10px; } .endo-sumar .campo { display: grid; gap: 6px; } .endo-sumar input, .endo-sumar select { font-size: 16px; }
+@media (max-width: 400px) { .turno-med .btn { white-space: normal; height: auto; min-height: 44px; } }

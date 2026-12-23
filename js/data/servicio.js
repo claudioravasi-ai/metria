@@ -176,7 +176,7 @@ export async function borrarPaciente(uid) {
   const turnos = (await B.leer(`turnosEndo/${uid}`).catch(() => null)) || {};
   const c = {};
   for (const t of Object.values(turnos)) {
-    if (['confirmado', 'suspendido', 'admitido'].includes(t.estado)) {
+    if (['pedido', 'confirmado', 'suspendido', 'admitido'].includes(t.estado)) {
       for (const k of (t.estado === 'suspendido' ? [] : t.cupos || [])) c[`ocupacionEndo/${t.fecha}/${k}`] = null;
       if (t.codigo) { c[`estadoTurno/${t.codigo}/estado`] = 'cancelado'; c[`estadoTurno/${t.codigo}/actualizado`] = B.TS; }
     }
@@ -187,11 +187,12 @@ export async function borrarPaciente(uid) {
   const comps = (await B.leer(`compartidosPac/${uid}`).catch(() => null)) || {};
   for (const tok of Object.keys(comps)) { c[`compartidos/${tok}`] = null; c[`compartidosArchivos/${tok}`] = null; }
   if (Object.keys(comps).length) c[`compartidosPac/${uid}`] = null;
-  for (const r of ['pacientes', 'indice', 'verificados', 'evaluaciones', 'solicitudes', 'estudios', 'estudiosVenc', 'turnosEndo', 'esperaEndo', 'seguimiento']) c[`${r}/${uid}`] = null;
+  for (const r of ['pacientes', 'indice', 'verificados', 'evaluaciones', 'solicitudes', 'estudios', 'estudiosVenc', 'turnosEndo', 'esperaEndo', 'seguimiento', 'mensajes', 'mensajesEstado', 'estudiosLumen', 'estudiosLumenLlave']) c[`${r}/${uid}`] = null;
   const per = await B.leer(`pacientes/${uid}/perfil`).catch(() => null);
   if (per?.dni) c[`indiceDni/${await sha256hex(`metria-dni:${String(per.dni).replace(/\D/g, '')}`)}`] = null;
   await auditar(uid, 'baja-paciente');
   await B.borrar(`estudiosArchivos/${uid}`);
+  await B.borrar(`ordenMedicaArchivos/${uid}`);
   await B.actualizar('', c);
 }
 
@@ -266,14 +267,14 @@ export function estadoEstudio(meta, t = B.ahora()) {
   return limiteRetencion <= t ? { id: 'vencido', vence: limiteRetencion } : { id: 'nuevo', vence: limiteRetencion, resta: limiteRetencion - t };
 }
 
-function aBase64(buf) {
+export function aBase64(buf) {
   const bytes = new Uint8Array(buf);
   let s = '';
   const paso = 0x8000;
   for (let i = 0; i < bytes.length; i += paso) s += String.fromCharCode.apply(null, bytes.subarray(i, i + paso));
   return btoa(s);
 }
-function deBase64(b64) {
+export function deBase64(b64) {
   const s = atob(b64);
   const out = new Uint8Array(s.length);
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
@@ -413,11 +414,11 @@ export async function solicitar(pacUid, tipo, texto) {
 
 /** Exporta todos los datos del paciente (derecho de acceso, art. 14 Ley 25.326). */
 export async function exportarMisDatos(uid) {
-  const [pac, estudios, auditoria, solicitudes] = await Promise.all([
-    B.leer(`pacientes/${uid}`), B.leer(`estudios/${uid}`), B.leer(`auditoria/${uid}`), B.leer(`solicitudes/${uid}`),
+  const [pac, estudios, auditoria, solicitudes, mensajes, endoscopias] = await Promise.all([
+    B.leer(`pacientes/${uid}`), B.leer(`estudios/${uid}`), B.leer(`auditoria/${uid}`), B.leer(`solicitudes/${uid}`), B.leer(`mensajes/${uid}`), B.leer(`estudiosLumen/${uid}`),
   ]);
   const est = Object.fromEntries(Object.entries(estudios || {}).map(([k, m]) => [k, { ...m, bosquejo: undefined }]));
-  return { exportado: new Date().toISOString(), app: CONFIG.app, paciente: pac, estudios: est, auditoria, solicitudes };
+  return { exportado: new Date().toISOString(), app: CONFIG.app, paciente: pac, estudios: est, auditoria, solicitudes, mensajes, endoscopias };
 }
 
 /* ---------- Segunda opinión con IA (solo médicos) ----------
@@ -435,7 +436,6 @@ export function datosParaIA(ev) {
     calculos: {
       imc: ev.comp?.imc, tmb: ev.ener?.tmb, get: ev.ener?.get, filtrado: ev.der?.tfg, ldl: ev.der?.ldl,
       riesgo: ev.categoria?.nombre, prevent: ev.prevent?.ok ? { ecv10: ev.prevent.cvd10, ascvd10: ev.prevent.ascvd10, ic10: ev.prevent.hf10 } : null,
-      glp1: { veredicto: ev.glp1?.veredicto, sugerido: ev.glp1?.opciones?.[0]?.farmaco?.comercial, contraindicaciones: ev.glp1?.contraindicaciones },
       planAutomatico: (ev.plan?.tratamiento || []).map((t) => t.titulo),
     },
   };

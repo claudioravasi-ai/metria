@@ -11,7 +11,7 @@
 
 export const CONFIG = {
   app: 'Metria',
-  version: '1.7.3',
+  version: '1.8.0',
   consultorio: 'Consultorio médico',     // nombre que ven los pacientes
   responsable: 'Responsable de la base: Dr. Claudio A. Ravasi',
   contacto: 'claudioravasi@outlook.com',    // correo para derechos de acceso, rectificación y supresión
@@ -35,6 +35,9 @@ export const CONFIG = {
     messagingSenderId: '1096441546580',
     appId: '1:1096441546580:web:98776c853d6a207598aac1',
   },
+
+  // LUMEN (informes endoscópicos): Metria solo enlaza. La clave es la pública de su página del paciente, no es un secreto.
+  lumen: { url: 'https://claudioravasi-ai.github.io/lumen/', proyecto: 'lumen-hru', clave: 'AIzaSyDGPcIK4A4f-W_VA5rPR8ij5WvXcOEBzdM' },
 
   // Estudios
   horasTrasDescarga: 72,          // se borran 3 días después de la primera descarga

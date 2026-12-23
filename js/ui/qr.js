@@ -88,7 +88,7 @@ export function lectorQR(alLeer) {
       if (!vivo) { detener(); return; }
       video.srcObject = stream;
       await video.play();
-      estado.textContent = 'Apuntá al QR del ticket';
+      estado.textContent = 'Apuntá al QR';
       const lienzo = document.createElement('canvas');
       const ctx = lienzo.getContext('2d', { willReadFrequently: true });
       const leerCuadro = async () => {

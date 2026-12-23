@@ -5,7 +5,6 @@
      de TMB de los hospitales, pero con varias fórmulas a la vez).
    - Cuerpo: medidor de IMC con aguja, silueta que cambia y rango saludable.
    - Corazón: "¿y si…?" con PREVENT, todo se recalcula al arrastrar.
-   - Tratamiento: proyección de peso semana a semana por fármaco.
    ============================================================ */
 
 import { h } from '../core/dom.js';
@@ -15,7 +14,6 @@ import * as G from './graficos.js';
 import { deslizador, segmentado, interruptor } from './campos.js';
 import * as A from '../engine/anthro.js';
 import * as R from '../engine/risk.js';
-import * as GL from '../engine/glp1.js';
 
 const kcal = (v) => Math.round(v).toLocaleString('es-AR');
 
@@ -198,70 +196,4 @@ export function simRiesgo(base) {
       h('div.escala-bloque', h('h4', '¿Cuánto bajaría si corregís cada factor?'), contrib)));
   queueMicrotask(recalcular);
   return { el };
-}
-
-/* ---------- Tratamiento: proyección de peso ---------- */
-export function simProyeccion({ peso, talla, dm2 = false, opciones, planId, inicio }) {
-  const ids = opciones?.length ? opciones.map((o) => o.farmaco.id) : GL.FARMACOS.filter((f) => f.para.includes('obesidad')).map((f) => f.id);
-  const st = { activos: new Set([planId || ids[0]]), semana: 24, suspender: false, semSusp: 52 };
-  const chart = G.lineas({
-    alto: 300, formatoY: (v) => fmt(v, 0), formatoX: (v) => `${v}`,
-    ejeX: { ticks: [0, 12, 24, 36, 48, 60, 72, 84, 96, 104] },
-    tooltip: (x, vals) => h('div', h('strong', `Semana ${Math.round(x)}`), ...vals.filter((v) => !v.serie.sinTip).map((v) => h('div.tip-fila', h('i', { style: { background: v.serie.color } }), h('span', v.serie.nombre), h('b.num', `${fmt(v.punto.y, 1)} kg`)))),
-  });
-  const leyenda = h('div.proy-ley');
-  const lectura = h('div.proy-lectura');
-  const pasos = h('div.proy-pasos');
-  const recalcular = () => {
-    const sem = st.suspender ? 104 : 72;
-    const series = [];
-    const placebo = GL.proyeccion('placebo', peso, { semanas: sem, dm2 });
-    series.push({ id: 'placebo', nombre: 'Solo cambios de hábitos', color: '#94a3b8', punteada: true, datos: placebo.map((p) => ({ x: p.s, y: p.peso })) });
-    for (const id of ids) {
-      if (!st.activos.has(id)) continue;
-      const f = GL.farmaco(id);
-      const d = GL.proyeccion(id, peso, { semanas: sem, dm2, suspenderEn: st.suspender ? st.semSusp : null });
-      series.push({ id, nombre: `${f.generico} (${f.comercial})`, color: f.color, area: false, datos: d.map((p) => ({ x: p.s, y: p.peso, y0: p.alto, y1: p.bajo })) });
-    }
-    chart.set(series, { xmin: 0, xmax: sem });
-    leyenda.replaceChildren(...ids.map((id) => {
-      const f = GL.farmaco(id);
-      const b = h('button.proy-chip', { type: 'button', 'aria-pressed': st.activos.has(id), style: { '--chip': f.color } }, h('i'), `${f.generico} · ${f.comercial}`);
-      b.onclick = () => { if (st.activos.has(id) && st.activos.size > 1) st.activos.delete(id); else st.activos.add(id); recalcular(); };
-      return b;
-    }));
-    st.semana = Math.min(st.semana, sem);
-    chart.cursor(st.semana);
-    pintarLectura(st.semana);
-  };
-  const pintarLectura = (x) => {
-    const s = Math.min(Math.round(x), st.suspender ? 104 : 72);
-    const prim = [...st.activos][0];
-    const f = GL.farmaco(prim);
-    if (!f) return;
-    const d = GL.proyeccion(prim, peso, { semanas: Math.max(s, 1), dm2, suspenderEn: st.suspender ? st.semSusp : null })[s] || { pct: 0, peso };
-    const bmi = A.imc(d.peso, talla);
-    const esq = GL.esquema(prim, inicio || new Date().toISOString().slice(0, 10));
-    const paso = esq.filter((p) => p.semanaDesde <= s + 1).pop();
-    lectura.replaceChildren(
-      h('div.proy-dato', h('small', 'Semana'), h('strong.num', String(s))),
-      h('div.proy-dato', h('small', 'Peso estimado'), h('strong.num', `${fmt(d.peso, 1)} kg`)),
-      h('div.proy-dato', h('small', 'Descenso'), h('strong.num', `−${fmt(d.pct, 1)} %`)),
-      h('div.proy-dato', h('small', 'IMC'), h('strong.num', fmt(bmi, 1)), h('em', A.categoriaImc(bmi)?.nombre || '')),
-      h('div.proy-dato', h('small', st.suspender && s > st.semSusp ? 'Situación' : 'Dosis en esa semana'), h('strong.num', st.suspender && s > st.semSusp ? 'Suspendido' : paso ? `${GL.fmtDosis(paso.dosis)} mg` : '—')),
-    );
-    pasos.replaceChildren(...esq.map((p) => h(`div.proy-paso${paso && p.paso === paso.paso && !(st.suspender && s > st.semSusp) ? '.proy-paso--activo' : ''}`, { style: { '--chip': f.color, flex: p.mantenimiento ? '2' : '1' } },
-      h('strong', `${GL.fmtDosis(p.dosis)} mg`), h('small', p.mantenimiento ? `sem ${p.semanaDesde}+` : `sem ${p.semanaDesde}–${p.semanaHasta}`))));
-  };
-  chart.alMoverCursor((x) => { st.semana = Math.round(x); slider.set(st.semana); pintarLectura(x); });
-  const slider = deslizador({ etiqueta: 'Mové la semana', min: 0, max: 104, paso: 1, valor: st.semana, icono: 'calendario', onInput: (v) => { st.semana = Math.min(v, st.suspender ? 104 : 72); chart.cursor(st.semana); pintarLectura(st.semana); } });
-  const susp = interruptor('¿Qué pasa si se suspende?', false, (v) => { st.suspender = v; recalcular(); }, 'Simula suspender en la semana 52: se recupera parte del peso (STEP-1 extensión).');
-  chart.fijar(true);
-  queueMicrotask(recalcular);
-  return {
-    el: h('div.sim.sim-proy',
-      leyenda, chart.el, h('div.proy-pasos-wrap', h('small', 'Titulación del primer fármaco elegido'), pasos), lectura,
-      h('div.sim-controles.sim-controles--fila', slider.el, susp),
-      h('p.ayuda', `Curva media de los ensayos clínicos (efecto en tratamiento) ${dm2 ? 'ajustada por diabetes tipo 2 ' : ''}y banda de variación individual aproximada. No es una predicción personal: la respuesta real varía mucho entre personas.`)),
-  };
 }

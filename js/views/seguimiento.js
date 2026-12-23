@@ -24,7 +24,7 @@ const mesAnio = (iso) => `${MESES[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
 const nombrePac = (ctx, pac) => ctx.indice?.[pac]?.n || 'Paciente';
 const segDe = (ctx, pac) => ctx.seguimiento?.[pac] || {};
 /** Turno activo del paciente que cubre ese control (pedido desde Endoscopia). */
-const turnoPara = (ctx, pac, tipo) => Object.values(ctx.turnos?.[pac] || {}).filter((t) => ['confirmado', 'admitido', 'suspendido'].includes(t.estado) && (t.tipo === tipo || t.tipo === 'doble')).sort((a, b) => a.fecha.localeCompare(b.fecha))[0] || null;
+const turnoPara = (ctx, pac, tipo) => Object.values(ctx.turnos?.[pac] || {}).filter((t) => ['pedido', 'confirmado', 'admitido', 'suspendido'].includes(t.estado) && (t.tipo === tipo || t.tipo === 'doble')).sort((a, b) => a.fecha.localeCompare(b.fecha))[0] || null;
 const chipTurno = (ctx, pac, tipo) => { const t = turnoPara(ctx, pac, tipo); return t ? chip(`Turno ${fecha(t.fecha)}`, 'ok', 'ticket') : null; };
 const tipoChip = (t) => chip(C.NOMBRE_ESTUDIO[t] || t, t === 'veda' ? 'info' : 'ok');
 const estadoChip = (c) => chip(C.ESTADOS_CONTROL[c.estado]?.nombre || c.estado, C.ESTADOS_CONTROL[c.estado]?.tono || 'neutro');
