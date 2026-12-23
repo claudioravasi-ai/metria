@@ -27,6 +27,8 @@ import { abrirEstudioDesdeTurno, tarjetaControlesPaciente } from './seguimiento.
 import { ordenLiviana, mostrarEnVisor, tamanoLegible } from '../data/archivos.js';
 import { guardarPermiso } from '../data/lectura-ia.js';
 import { VERSION_CONSENTIMIENTO as VERSION_LIA } from './lectura-ia.js';
+import { cajaPrep, definirPrep, dejarReceta, misRecetas, recetaDelTurno, recetasPendientes, seccionesReceta, seccionOrden, tabRecetas, tarjetaReceta } from './recetas.js';
+import { OSTOMIAS, recetaDe, tieneColon } from '../engine/recetas.js';
 
 const B = () => backend();
 /** Qué hacer con el ticket según cómo está el turno (autorizado = ya no hace falta volver a Admisión a autorizar). */
@@ -171,13 +173,13 @@ function unRp(secciones) {
 
 /** Avisos cortos: van sin pase ni QR (no hay un turno confirmado para presentar). */
 const AVISOS_CORTOS = ['pedido', 'cancelado', 'suspendido'];
-const SIN_PASE = [...AVISOS_CORTOS, 'consentimiento'];
+const SIN_PASE = [...AVISOS_CORTOS, 'consentimiento', 'receta'];
 function seccionesAviso(tipo, t, porPaciente = false) {
   const cual = `${E.ESTUDIOS[t.tipo].nombre}: ${E.fechaLarga(t.fecha)} a las ${E.hora(t.hora)} h (código ${t.codigo}).`;
   const motivo = t.motivo ? [`Motivo: ${t.motivo}`] : [];
   if (tipo === 'pedido') return [[t.reprogramaciones ? 'Tu pedido de turno cambió de horario' : 'Recibimos tu pedido de turno', [cual, ...(t.reprogramaciones ? motivo : []), 'Te guardamos el horario, pero TODAVÍA NO está confirmado.', ...(t.faltaOrden ? ['Falta tu orden médica: subí la foto o el PDF desde Metria → Endoscopia → Mis turnos. Tu médico la necesita para confirmarlo.'] : [])]],
     ['Qué sigue', ['Tu médico lo revisa y te llega otro correo con la confirmación, la preparación y el ticket.', 'No empieces la preparación hasta recibir la confirmación.']]];
-  if (tipo === 'cancelado') return [['Tu turno se canceló', [cual, ...(porPaciente ? ['Lo cancelaste vos desde la app.'] : motivo), 'Ya no hace falta que hagas la preparación ni que te presentes ese día.']],
+  if (tipo === 'cancelado') return [['Tu turno se canceló', [cual, ...(porPaciente ? ['Lo cancelaste vos desde la app.'] : motivo), `Ya no hace falta que hagas la preparación ni que te presentes ese día.${tieneColon(t.tipo) ? ' Si tenías la receta de la preparación, no la uses.' : ''}`]],
     ['Si necesitás otro turno', [t.cancelacion?.medica === false ? `Como cancelaste con menos de 48 h y sin razón médica, vas a poder pedir otro desde el ${E.fechaLarga(E.diaDestrabe(t))}. Revisá antes si tu valoración anestésica sigue vigente. Si fue una urgencia, comunicate con el consultorio.` : 'Entrá a Metria → Endoscopia → Solicitar otro turno. Tus datos ya están guardados.']]];
   return [['Tu turno se suspendió', [cual, ...motivo, 'No te presentes ese día ni hagas la preparación.']],
     ['Qué sigue', ['Por ahora no hay otro lugar libre. Apenas haya uno, te llega otro correo con el día y la hora nuevos.']]];
@@ -229,7 +231,7 @@ async function mandarCorreo({ tipo, uid, t, id, docs, ordenes, paciente, config,
 }
 
 /* ======================= DOCUMENTO PARA REVISAR (PDF y Word) ======================= */
-const TIT_ENVIO = { consentimiento: 'Copia del consentimiento firmado', pedido: 'Pedido de turno recibido', cancelado: 'Turno cancelado', suspendido: 'Turno suspendido', turno: 'Confirmación del turno, preparación y consentimiento', ordenes: 'Órdenes del prequirúrgico', reprogramado: 'Cambio de turno: preparación y consentimiento', recordatorio: 'Recordatorio 48 h antes', espera: 'Aviso de lugar libre (lista de espera)' };
+const TIT_ENVIO = { receta: 'Receta de la preparación lista', consentimiento: 'Copia del consentimiento firmado', pedido: 'Pedido de turno recibido', cancelado: 'Turno cancelado', suspendido: 'Turno suspendido', turno: 'Confirmación del turno, preparación y consentimiento', ordenes: 'Órdenes del prequirúrgico', reprogramado: 'Cambio de turno: preparación y consentimiento', recordatorio: 'Recordatorio 48 h antes', espera: 'Aviso de lugar libre (lista de espera)' };
 const ICONO_SEC = (t) => (/^Tu estudio/.test(t) ? '🩺' : /^Preparación/.test(t) ? '🥤' : /^Recomendaciones/.test(t) ? '⭐' : /^Consentimiento/.test(t) ? '✍️' : /^Orden/.test(t) ? '📋' : '📌');
 
 /** Hoja A4 prolija con lo que va a recibir el paciente (sirve para imprimir o guardar en PDF). */
@@ -264,7 +266,7 @@ ${unRp(envio.secciones).map(([tit, l], i) => `<h2 style="background:${colores[i 
 }
 
 function buzonDemo({ tipo, t, codigo = t?.codigo, secciones, paciente, config, email }) {
-  const asunto = { consentimiento: `Tu consentimiento firmado, turno ${codigo}`, pedido: `Recibimos tu pedido de turno ${codigo} (falta confirmarlo)`, cancelado: `Tu turno ${codigo} se canceló`, suspendido: `Tu turno ${codigo} se suspendió`, turno: `Tu turno ${t?.codigo} está confirmado`, ordenes: 'Tus órdenes para el prequirúrgico', reprogramado: `Tu turno ${t?.codigo} cambió de día u hora`, recordatorio: `Recordatorio: tu estudio es el ${t ? E.fechaCorta(t.fecha) : ''} a las ${t ? E.hora(t.hora) : ''}`, espera: 'Se liberó un lugar para tu estudio' }[tipo] || 'Metria';
+  const asunto = { receta: 'Ya está tu receta de la preparación', consentimiento: `Tu consentimiento firmado, turno ${codigo}`, pedido: `Recibimos tu pedido de turno ${codigo} (falta confirmarlo)`, cancelado: `Tu turno ${codigo} se canceló`, suspendido: `Tu turno ${codigo} se suspendió`, turno: `Tu turno ${t?.codigo} está confirmado`, ordenes: 'Tus órdenes para el prequirúrgico', reprogramado: `Tu turno ${t?.codigo} cambió de día u hora`, recordatorio: `Recordatorio: tu estudio es el ${t ? E.fechaCorta(t.fecha) : ''} a las ${t ? E.hora(t.hora) : ''}`, espera: 'Se liberó un lugar para tu estudio' }[tipo] || 'Metria';
   const m = modal({
     titulo: 'Correo de prueba', ancho: 640, clase: 'modal--texto',
     cuerpo: h('div.correo-demo',
@@ -278,7 +280,7 @@ function buzonDemo({ tipo, t, codigo = t?.codigo, secciones, paciente, config, e
 
 /* ======================= IMPRESIÓN ======================= */
 
-function imprimir(doc, nombre) {
+export function imprimir(doc, nombre) {
   document.getElementById('informe-impresion')?.remove();
   doc.id = 'informe-impresion';
   document.body.appendChild(doc);
@@ -500,13 +502,19 @@ function pasoDatos(ctx, ir) {
   };
   const motivo = h('div.campo.campo--ancho', h('label', 'Motivo del estudio', h('span.req', ' *')),
     segmentado(E.MOTIVOS.map(([valor, texto]) => ({ valor, texto })), d.motivo, (v) => { d.motivo = v; }, { etiqueta: 'Motivo', pequeno: true }));
+  const cualOstomia = h('div.campo.cual-ostomia', h('label', { for: 'endo-ostomia' }, '¿Qué operación te hicieron?', h('span.req', ' *')),
+    h('select', { id: 'endo-ostomia', onchange: (e) => { d.ostomia = e.target.value; } }, h('option', { value: '' }, 'Elegí una opción'), ...Object.entries(OSTOMIAS).map(([k, o]) => h('option', { value: k, selected: d.ostomia === k }, o.nombre))),
+    h('small.ayuda', 'Cambia la preparación: según la operación hay que sumar enemas. Suele figurar en el resumen de internación.'));
+  const verOstomia = () => { cualOstomia.style.display = d.antecedentes.ostomia ? '' : 'none'; };
+  verOstomia();
   const ant = h('div.campo.campo--ancho', h('label', 'Marcá lo que corresponda'),
-    fichas(E.ANTECEDENTES.map(([k, t]) => [k, t, ['anticoagulante', 'antiagregante', 'embarazo', 'glp1'].includes(k)]), d.antecedentes, (k, on) => { d.antecedentes[k] = on; }),
+    fichas(E.ANTECEDENTES.map(([k, t]) => [k, t, ['anticoagulante', 'antiagregante', 'embarazo', 'glp1', 'ostomia'].includes(k)]), d.antecedentes, (k, on) => { d.antecedentes[k] = on; if (k === 'ostomia') verOstomia(); }), cualOstomia,
     Object.keys(d.antecedentes).some((k) => d.antecedentes[k]) && !ctx.pac.endo?.datos ? h('small.ayuda', 'Marcamos algunas opciones a partir de tu ficha de Metria: revisalas.') : null);
   const btn = h('button.btn.btn--primario.btn--grande', { type: 'submit' }, 'Continuar', icono('flechaDer', { tam: 18 }));
   const form = h('form.endo-form', { novalidate: true },
     tarjeta('Cobertura y contacto', { icono: 'usuario', seccion: 'endoscopia' }, h('div.grid-form',
-      f('Obra social o prepaga', 'cobertura', { maxlength: 80, placeholder: 'Particular si no tenés' }, { requerido: true }),
+      f('Obra social, prepaga o programa', 'cobertura', { maxlength: 80, placeholder: 'Particular si no tenés', list: 'coberturas' }, { requerido: true, ayuda: 'Si no tenés obra social y estás en el padrón del hospital, poné PROMEFU.' }),
+      h('datalist', { id: 'coberturas' }, ...['OSEF', 'PROMEFU', 'Plan SUMAR', 'Incluir Salud', 'PAMI', 'Particular'].map((v) => h('option', { value: v }))),
       f('N.º de afiliado', 'afiliado', { maxlength: 40 }),
       f('Tu teléfono', 'telefono', { type: 'tel', autocomplete: 'tel', maxlength: 25 }, { requerido: true }),
       f('Médico que te lo indicó', 'derivante', { maxlength: 80 }, { ayuda: 'Opcional' }))),
@@ -528,6 +536,7 @@ function pasoDatos(ctx, ir) {
       String(d.telefono || '').replace(/\D/g, '').length < 8 ? 'Revisá tu teléfono.' : null,
       !d.acompNombre?.trim() || String(d.acompTel || '').replace(/\D/g, '').length < 8 ? 'Completá el nombre y el teléfono de tu acompañante.' : null,
       !d.motivo ? 'Elegí el motivo del estudio.' : null,
+      d.antecedentes.ostomia && !d.ostomia ? 'Decinos qué operación te hicieron (si no sabés, elegí «no sé qué operación fue»).' : null,
     ].filter(Boolean);
     if (p.length) { err.textContent = p[0]; return; }
     btn.disabled = true;
@@ -871,6 +880,7 @@ function misTurnos(ctx, ir, cfg, activos) {
         aviso(E.ESTADOS[est].tono === 'peligro' ? 'peligro' : E.ESTADOS[est].tono === 'aviso' ? 'aviso' : 'ok', h('span', h('strong', `${E.ESTADOS[est].nombre}. `), E.ESTADOS[est].texto, t.motivo && !['confirmado', 'condiciones'].includes(est) ? ` Motivo: ${t.motivo}.` : '')),
         ticket(t, { config: ctx.config, paciente: nombre }),
         tarjetaOrdenTurno(ctx, id, t),
+        tarjetaReceta(ctx, id, t),
         lineaEstado(t),
         accionesTurno(ctx, id, t, docs, nombre),
         h('details.plegable', h('summary', h('span', 'Preparación, recomendaciones y consentimiento'), icono('chevronAbajo', { tam: 18 })), h('div.plegable-cuerpo', t.docsAprobados ? docsAprobados(t) : bloqueDocs(docs, null), tarjeta('Consentimiento', { icono: 'editar' }, firmasHTML(t), h('p.ayuda', 'El día del estudio llevá tu DNI: lo firmás de puño y letra al llegar.'), h('div.botones', h('button.btn.btn--suave', { type: 'button', onclick: () => verConsentimiento(t, docs, ctx.perfil.dni) }, icono('ojo', { tam: 16 }), 'Ver el consentimiento')), selloConsentimiento(t)))),
@@ -887,6 +897,7 @@ function misTurnos(ctx, ir, cfg, activos) {
         } }, 'Cancelar este turno') : null);
     }),
     E.trabaHasta(ctx.turnos, hoyISO(B().ahora())) ? null : h('div.botones', h('button.btn.btn--primario', { type: 'button', onclick: () => ir('datos') }, icono('mas', { tam: 16 }), 'Solicitar otro turno')),
+    misRecetas(ctx.recetas, ctx.turnos),
     tarjetaControlesPaciente(ctx.seg),
     ...pasados.filter(([, t]) => t.informe?.resultado && !ctx.seg?.estudios).map(([, t]) => tarjeta(`Tu ${E.ESTUDIOS[t.tipo].corto} del ${E.fechaCorta(t.fecha)}: próximo control`, { icono: 'calendario', seccion: 'endoscopia' }, resumenVigilancia(t))),
     pasados.length ? tarjeta('Turnos anteriores', { icono: 'reloj' }, h('ul.turnos-pasados', ...pasados.map(([, t]) => h('li', h('strong', `${E.ESTUDIOS[t.tipo].corto} · ${E.fechaCorta(t.fecha)}`), chip(E.ESTADOS[t.estado]?.nombre || t.estado, E.ESTADOS[t.estado]?.tono || 'neutro'), h('small.num', t.codigo), E.motivoVisible(t) && t.estado === 'cancelado' ? h('small', `Motivo: ${t.motivo}`) : null, t.firmasCons ? h('button.btn-link', { type: 'button', onclick: () => verConsentimiento(t, E.documentos({ paciente: ctx.perfil, turno: t, datos: t.datos, config: cfg }), ctx.perfil.dni) }, 'Ver consentimiento') : null)))) : null);
@@ -983,18 +994,22 @@ export async function pantallaEstadoTurno(codigo, { onEntrar }) {
 
 /* ======================= MÉDICO ======================= */
 
-const M = { tab: 'turnos', dia: null, buscar: '' };
+const M = { tab: 'turnos', dia: null, buscar: '', vista: 'tablero', abierto: null };
 
 /**
  * Sección «Endoscopia» del médico.
  * ctx: { perfil, indice, config, agenda, ocupacion, turnos, abrirFicha, render }
  */
-export function vistaEndoMedico(ctx) {
+/** Lo que las recetas necesitan para avisarle al paciente (Endoscopia y ficha). */
+export const conAvisos = (c) => ({ ...c, avisarReceta: (x, r) => avisarReceta(x, r, c), avisarPrep: async (x, receta) => (x.t.estado === 'confirmado' ? avisarPaciente({ ...x, receta, notas: notasPropias(x.t) }, c, 'turno') : null) });
+export function vistaEndoMedico(ctx0) {
+  const ctx = conAvisos(ctx0);
+  const nRec = recetasPendientes(ctx);
   const pendEnv = D.pendientesUnicos(ctx.envios, ctx.turnos).length;
   const nPed = listaTurnos(ctx.turnos).filter((x) => x.t.estado === 'pedido' && x.t.fecha >= hoyISO(B().ahora())).length;
-  const tabs = [['turnos', nPed ? `Turnos (${nPed})` : 'Turnos', 'ticket'], ['envios', pendEnv ? `Envíos (${pendEnv})` : 'Envíos', 'campana'], ['agenda', 'Agenda', 'calendario'], ['admision', 'Admisión', 'qr'], ['config', 'Configuración', 'editar']];
+  const tabs = [['turnos', nPed ? `Turnos (${nPed})` : 'Turnos', 'ticket'], ['envios', pendEnv ? `Envíos (${pendEnv})` : 'Envíos', 'campana'], ['recetas', nRec ? `Recetas (${nRec})` : 'Recetas', 'archivo'], ['agenda', 'Agenda', 'calendario'], ['admision', 'Admisión', 'qr'], ['config', 'Configuración', 'editar']];
   const pend = !ctx.config?.medico?.nombre;
-  const cuerpo = { turnos: tabTurnos, envios: tabEnvios, agenda: tabAgenda, admision: tabAdmision, config: tabConfig }[M.tab](ctx);
+  const cuerpo = { turnos: tabTurnos, envios: tabEnvios, recetas: tabRecetas, agenda: tabAgenda, admision: tabAdmision, config: tabConfig }[M.tab](ctx);
   return h('div.seccion',
     heroe('endoscopia', 'Endoscopia digestiva', 'Agenda, turnos de los pacientes, admisión con QR y órdenes firmadas'),
     pend && M.tab !== 'config' ? aviso('aviso', h('span', 'Antes de abrir la agenda, completá el médico actuante, su firma y el lugar. ', h('button.btn-link', { type: 'button', onclick: () => { M.tab = 'config'; ctx.render(); } }, 'Ir a Configuración'))) : null,
@@ -1022,6 +1037,8 @@ async function avisarPaciente(x, ctx, tipo) {
     const en = (t) => `${E.fechaLarga(t.fecha)} a las ${E.hora(t.hora)} h`;
     datos.aprobadas = [['Cambio de tu turno', [`Antes: ${en(x.antes)}${x.antes.estado === 'suspendido' ? ' (estaba suspendido)' : ''}.`, `Ahora: ${en(x.t)}. Vale este horario.`, ...(x.t.motivo ? [`Motivo: ${x.t.motivo}`] : [])]], ...guardar];
   }
+  // La receta digital va en el mismo correo, en su PDF. No se guarda con la documentación: vale la que esté vigente
+  if (['turno', 'reprogramado'].includes(tipo)) datos.aprobadas = [...datos.aprobadas, ...seccionOrden(x.receta || recetaDe(ctx.recetas?.[x.pac], x.id)?.r, x.t)];
   const r = await mandarCorreo({ ...datos, callado: true });
   if (r?.error) {
     await mandarCorreo({ ...datos, encolar: true });
@@ -1032,25 +1049,50 @@ async function avisarPaciente(x, ctx, tipo) {
   if (!r?.demo) toast(r?.cola ? 'Hoy se llenó el cupo de correos de Google. El aviso quedó en espera y sale solo apenas haya lugar.' : 'Le avisamos al paciente por correo', r?.cola ? 'info' : 'ok', r?.cola ? 9000 : undefined);
   return true;
 }
+/** La receta está para descargar: correo corto, sin adjuntos ni datos del medicamento en el asunto. */
+async function avisarReceta(x, r, ctx) {
+  const res = await mandarCorreo({ tipo: 'receta', uid: x.pac, t: x.t, id: x.id, aprobadas: seccionesReceta(r, x.t), paciente: x.t.paciente?.n, config: ctx.config, email: 'correo del paciente', callado: true });
+  if (res?.error) return toast('La receta ya está en la app, pero el correo no salió. Avisale por Mensajes.', 'error', 9000);
+  await D.registrarAviso(x.pac, x.id, { que: 'Aviso por correo al paciente: receta lista para descargar' }).catch((e) => console.warn(e));
+  if (!res?.demo) toast(res?.cola ? 'El aviso quedó en espera y sale solo apenas haya lugar.' : 'Le avisamos al paciente por correo', res?.cola ? 'info' : 'ok');
+}
 /** Las notas que el médico agregó a mano se conservan cuando el turno cambia de horario. */
-const notasPropias = (t) => (t.docsAprobados?.secciones || []).filter(([tit]) => !/^(Cambio de tu turno|Tu estudio|Preparación|Recomendaciones|Consentimiento)/.test(tit));
+const notasPropias = (t) => (t.docsAprobados?.secciones || []).filter(([tit]) => !/^(Orden: |Cambio de tu turno|Tu estudio|Preparación|Recomendaciones|Consentimiento)/.test(tit));
 function docsDe(x, ctx) {
   const cfg = D.configCompleta(ctx.config);
-  return E.documentos({ paciente: { nombre: x.t.paciente?.n?.split(', ')[1], apellido: x.t.paciente?.n?.split(', ')[0] }, turno: x.t, datos: x.t.datos, config: cfg });
+  return E.documentos({ paciente: { nombre: x.t.paciente?.n?.split(', ')[1], apellido: x.t.paciente?.n?.split(', ')[0], edad: x.t.paciente?.edad ?? null }, turno: x.t, datos: x.t.datos, config: cfg });
 }
 const cerrarEnvios = (ctx, id) => D.cerrarGemelos(D.enviosDeTurno(ctx.envios, id));
 
 /** Valida el pedido: el turno pasa a «Confirmado» y recién ahí sale el correo con el ticket y la preparación. */
 async function confirmarPedido(x, ctx, btn) {
-  if (!(await confirmar({ titulo: 'Confirmar turno', icono: 'okCirculo', si: 'Confirmar y avisar', texto: `${x.t.paciente?.n || 'El paciente'} · ${E.ESTUDIOS[x.t.tipo].corto} · ${E.fechaLarga(x.t.fecha)} a las ${E.hora(x.t.hora)} h.${E.ordenFalta(x.t).length ? ` OJO: falta la orden médica${x.t.ordenMedica ? ` de ${E.ordenFalta(x.t).map(nombrePara).join(' y ')}` : ''}.` : ''} Le llega el correo con el ticket, la preparación y el consentimiento.` }))) return;
+  const si = h('button.btn.btn--primario', { type: 'button' }, icono('ok', { tam: 16 }), 'Confirmar y avisar');
+  const falta = h('p.ayuda.confirmar-falta', { 'aria-live': 'polite' });
+  btn.disabled = true;
+  let prep;
+  try { prep = await cajaPrep(x, ctx, (t) => { si.disabled = !t; falta.textContent = t ? '' : 'Para confirmar, elegí la preparación.'; }); }
+  catch (e) { console.error(e); toast('No se pudieron traer los datos del paciente. Revisá la conexión.', 'error'); btn.disabled = false; return; }
+  btn.disabled = false;
+  const sinOrden = E.ordenFalta(x.t);
+  const t0 = await new Promise((res) => {
+    si.onclick = () => m.cerrar(prep.valor());
+    const m = modal({ titulo: 'Confirmar turno', ancho: 560, alCerrar: (v) => res(v || null),
+      cuerpo: h('div', h('p', h('strong', x.t.paciente?.n || 'El paciente'), ` · ${E.ESTUDIOS[x.t.tipo].corto} · ${E.fechaLarga(x.t.fecha)} a las ${E.hora(x.t.hora)} h.`),
+        sinOrden.length ? aviso('aviso', `Falta la orden médica${x.t.ordenMedica ? ` de ${sinOrden.map(nombrePara).join(' y ')}` : ''}.`) : null,
+        prep.el, falta, h('p.ayuda', `Le llega el correo con el ticket, la preparación${tieneColon(x.t.tipo) ? ', la receta' : ''} y el consentimiento.`)),
+      acciones: [h('button.btn.btn--suave', { type: 'button', onclick: () => m.cerrar(null) }, 'Volver'), si] });
+  });
+  if (!t0) return;
   btn.disabled = true;
   try { await D.confirmarTurno(x.pac, x.id, x.t, ctx.turnos?.[x.pac]); }
   catch (e) { console.error(e); toast('No se pudo confirmar. Revisá la conexión.', 'error'); btn.disabled = false; return; }
   toast('Turno confirmado', 'ok');
-  const t = { ...x.t, estado: 'confirmado' };
+  const t = { ...t0, estado: 'confirmado' };
+  const receta = await dejarReceta(x, t, ctx);
   const u = D.pendientesUnicos(ctx.envios, ctx.turnos).find((y) => y.e.turno === x.id && y.e.tipo === 'turno');
-  if (u) await mandarEnvio(u.id, { ...u.e, ticket: u.e.ticket ? { ...u.e.ticket, estado: E.ESTADOS[E.estadoVisible(t)].nombre } : null }, ctx, u.gemelos, t);
-  else await avisarPaciente({ ...x, t }, ctx, 'turno');
+  // Si el médico corrigió los textos a mano se manda lo suyo; si no (o si cambió la preparación), se arma con lo que quedó firme
+  if (u?.e.editado && !t0.distinta) await mandarEnvio(u.id, { ...u.e, ticket: u.e.ticket ? { ...u.e.ticket, estado: E.ESTADOS[E.estadoVisible(t)].nombre } : null }, ctx, u.gemelos, t, receta);
+  else { await cerrarEnvios(ctx, x.id); await avisarPaciente({ ...x, t, receta, notas: u ? notasPropias({ docsAprobados: { secciones: u.e.secciones } }) : [] }, ctx, 'turno'); }
 }
 
 /** El médico firma con SU cuenta el mismo texto que ya firmó el paciente. */
@@ -1130,13 +1172,16 @@ async function copiaCompleta(x, ctx) {
 }
 
 /** Cambiar día u hora: el médico elige entre los horarios libres, también del mismo día. */
-function cambiarHorario(x, ctx) {
+function cambiarHorario(x, ctx, destino = null) {
   const ahora = B().ahora();
   const { t } = x;
   const ocupDe = (f) => (t.estado === 'suspendido' ? ctx.ocupacion?.[f] : E.ocupacionSin(ctx.ocupacion?.[f], x.id));
   const esActual = (f, hh) => t.estado !== 'suspendido' && f === t.fecha && hh === t.hora;
   const dias = E.fechasAbiertas(ctx.agenda, { ahora }).map((f) => ({ f, libres: E.horariosLibres(ctx.agenda[f], ocupDe(f), t.tipo, { ahora, fecha: f, margen: 0 }).filter((l) => !esActual(f, l.hora)) }));
   const st = { f: dias.find((d) => d.f === t.fecha && d.libres.length)?.f || dias.find((d) => d.libres.length)?.f || null, libre: null };
+  // Viene de arrastrarlo en la agenda: el día y la hora ya están elegidos, falta confirmar
+  const soltado = destino && dias.find((d) => d.f === destino.f);
+  if (soltado?.libres.length) { st.f = soltado.f; st.libre = soltado.libres.find((l) => l.hora === destino.hora) || null; }
   const caja = h('div.cambiar-turno');
   const motivo = h('input', { type: 'text', maxlength: 200, id: 'cambio-motivo', placeholder: 'Opcional. Ej.: se ordenó la agenda del día' });
   const btn = h('button.btn.btn--primario', { type: 'button', disabled: true }, 'Cambiar y avisar');
@@ -1160,11 +1205,15 @@ function cambiarHorario(x, ctx) {
   btn.onclick = async () => {
     btn.disabled = true;
     try {
+      const t0 = t.estado === 'pedido' ? await definirPrep(x, ctx) : t; // al cambiarlo queda confirmado
+      if (!t0) { btn.disabled = false; return; }
       const nuevo = await D.cambiarTurno(x.pac, x.id, t, { fecha: st.f, ...st.libre }, { motivo: motivo.value, ahora, turnosDelPaciente: ctx.turnos?.[x.pac] });
       m.cerrar();
       toast(`Turno cambiado al ${E.fechaCorta(nuevo.fecha)} a las ${E.hora(nuevo.hora)}`, 'ok', 6000);
+      let receta = null;
+      if (t.estado === 'pedido') { if (t0.prep) Object.assign(nuevo, { prep: t0.prep, prepExtra: t0.prepExtra || null }); receta = await dejarReceta(x, { ...t0, ...nuevo }, ctx); }
       await cerrarEnvios(ctx, x.id);
-      await avisarPaciente({ ...x, t: nuevo, antes: t, notas: notasPropias(t) }, ctx, 'reprogramado');
+      await avisarPaciente({ ...x, t: nuevo, antes: t, receta, notas: notasPropias(t) }, ctx, 'reprogramado');
     } catch (e) {
       console.error(e);
       toast(e.code === 'endo/ocupado' ? 'Ese horario se acaba de ocupar. Elegí otro.' : 'No se pudo cambiar el turno. Revisá la conexión.', 'error', 6000);
@@ -1185,9 +1234,11 @@ function cambiarHorario(x, ctx) {
 /** El consultorio cancela el turno: libera el horario y le avisa al paciente en el momento. */
 function cancelarDesdeConsultorio(x, ctx) {
   const motivo = h('input', { type: 'text', maxlength: 200, id: 'cancela-motivo', placeholder: 'Ej.: falta la valoración anestesiológica' });
+  const rec = recetaDe(ctx.recetas?.[x.pac], x.id)?.r;
+  const conReceta = rec?.estado === 'emitida' && (rec.transcripta || rec.via === 'osef') ? ` Ojo: la receta ${rec.n} ya la pasaste ${rec.via === 'osef' ? 'a OSEF' : 'a tu recetario'}: anulala también ahí.` : '';
   const m = modal({
     titulo: 'Cancelar turno', ancho: 520,
-    cuerpo: h('div', h('p', `Se cancela el turno de ${x.t.paciente?.n || 'este paciente'} del ${E.fechaLarga(x.t.fecha)} a las ${E.hora(x.t.hora)} h, el horario queda libre y le llega un correo avisándole. Si solo querés moverlo, usá «Cambiar día u hora».`),
+    cuerpo: h('div', h('p', `Se cancela el turno de ${x.t.paciente?.n || 'este paciente'} del ${E.fechaLarga(x.t.fecha)} a las ${E.hora(x.t.hora)} h, el horario queda libre y le llega un correo avisándole. Si solo querés moverlo, usá «Cambiar día u hora».${conReceta}`),
       h('div.campo', h('label', { for: 'cancela-motivo' }, 'Motivo (lo ve el paciente)'), motivo)),
     acciones: [h('button.btn.btn--suave', { type: 'button', onclick: () => m.cerrar() }, 'Volver'),
       h('button.btn.btn--peligro', { type: 'button', onclick: async (ev) => {
@@ -1227,6 +1278,8 @@ function tabTurnos(ctx) {
   if (!M.dia || !fechas.includes(M.dia)) M.dia = fechas.find((f) => f >= hoy) || fechas.at(-1) || null;
   const susp = todos.filter((x) => x.t.estado === 'suspendido');
   const pedidos = todos.filter((x) => x.t.estado === 'pedido' && x.t.fecha >= hoy).sort((a, b) => `${a.t.fecha}${a.t.hora}`.localeCompare(`${b.t.fecha}${b.t.hora}`));
+  // En el tablero, los del día elegido ya están en su columna
+  const arriba = M.vista === 'tablero' ? pedidos.filter((x) => x.t.fecha !== M.dia) : pedidos;
   const pedidosDia = pedidos.filter((x) => x.t.fecha === M.dia).length;
   // Los que esperan confirmación ya están arriba, en su propia tarjeta: no se repiten en la lista del día
   const delDia = todos.filter((x) => x.t.fecha === M.dia && x.t.estado !== 'cancelado' && !pedidos.includes(x)).sort((a, b) => a.t.hora.localeCompare(b.t.hora));
@@ -1235,23 +1288,80 @@ function tabTurnos(ctx) {
   return h('div.endo-med',
     h('div.endo-kpis', kpi('por confirmar', pedidos.length, 'campana'), kpi('confirmados', proximos, 'ticket'), kpi('suspendidos', susp.length, 'alerta'), kpi('fechas abiertas', E.fechasAbiertas(ctx.agenda, { ahora: B().ahora() }).length, 'calendario'), kpi('hoy', todos.filter((x) => x.t.fecha === hoy && x.t.estado !== 'cancelado').length, 'reloj')),
     susp.length ? aviso('peligro', h('span', h('strong', `${susp.length} turno${susp.length > 1 ? 's' : ''} suspendido${susp.length > 1 ? 's' : ''} sin lugar. `), 'Abrí una fecha nueva en Agenda: se reprograman solos y les llega el correo.')) : null,
-    pedidos.length ? tarjeta(`Por confirmar (${pedidos.length})`, { icono: 'campana', seccion: 'endoscopia' },
+    arriba.length ? tarjeta(`Por confirmar${arriba.length < pedidos.length ? ' de otros días' : ''} (${arriba.length})`, { icono: 'campana', seccion: 'endoscopia' },
       h('p.ayuda', 'El paciente ya eligió el horario y firmó el consentimiento, pero el turno no vale hasta que lo confirmes.'),
-      h('div.turnos-med', ...pedidos.map((x) => filaTurno(x, ctx, true)))) : null,
+      h('div.turnos-med', ...arriba.map((x) => filaTurno(x, ctx, true)))) : null,
     B().modo === 'demo' ? aviso('info', h('span', 'Los recordatorios los manda solo el servidor cada hora, 48 h antes. En la demo: ', h('button.btn-link', { type: 'button', onclick: () => simularServidor(ctx) }, 'simular el servidor ahora'), ' (manda recordatorios y ofrece los lugares libres a la lista de espera; con «+1 día» acercás la fecha).')) : null,
     listaTardias(ctx, todos),
     listaEsperaMedico(ctx),
     fechas.length ? h('div.dias.dias--med', ...fechas.map((f) => {
       const n = todos.filter((x) => x.t.fecha === f && x.t.estado !== 'cancelado').length;
       const d = new Date(`${f}T12:00:00`);
-      return h('button.dia', { type: 'button', 'aria-selected': f === M.dia, onclick: () => { M.dia = f; ctx.render(); } },
+      return h('button.dia', { type: 'button', 'aria-selected': f === M.dia, 'data-dia': f, onclick: () => { M.dia = f; M.abierto = null; ctx.render(); } },
         h('small', d.toLocaleDateString('es-AR', { weekday: 'short' })), h('strong.num', String(d.getDate())), h('span', d.toLocaleDateString('es-AR', { month: 'short' })), h('em', `${n} turno${n === 1 ? '' : 's'}`));
     })) : vacio('calendario', 'Sin turnos ni fechas', 'Abrí fechas en la pestaña Agenda para que los pacientes puedan elegir.'),
     M.dia ? grillaDia(ctx, M.dia, todos) : null,
     M.dia ? tarjeta(`Turnos del ${E.fechaLarga(M.dia)}`, { icono: 'ticket', seccion: 'endoscopia' },
-      delDia.length ? h('div.turnos-med', ...delDia.map((x) => filaTurno(x, ctx))) : pedidosDia ? null : h('p.ayuda', 'Sin turnos ese día.'),
-      pedidosDia ? h('p.ayuda', `${pedidosDia} por confirmar ese día: ${pedidosDia === 1 ? 'está' : 'están'} arriba, en «Por confirmar».`) : null) : null);
+      segmentado([{ valor: 'tablero', texto: 'Tablero' }, { valor: 'lista', texto: 'Lista' }], M.vista, (v) => { M.vista = v; ctx.render(); }, { etiqueta: 'Cómo ver los turnos del día', pequeno: true }),
+      M.vista === 'tablero' ? tablero(ctx, todos.filter((x) => x.t.fecha === M.dia && x.t.estado !== 'cancelado').sort((a, b) => a.t.hora.localeCompare(b.t.hora)), hoy)
+        : h('div', delDia.length ? h('div.turnos-med', ...delDia.map((x) => filaTurno(x, ctx))) : pedidosDia ? null : h('p.ayuda', 'Sin turnos ese día.'),
+          pedidosDia ? h('p.ayuda', `${pedidosDia} por confirmar ese día: ${pedidosDia === 1 ? 'está' : 'están'} arriba, en «Por confirmar».`) : null)) : null);
 }
+
+/** Tablero del día: en qué paso está cada paciente, qué le falta y el botón del paso siguiente. */
+const COLUMNAS = [['pedido', 'Por confirmar', '#d97706'], ['confirmado', 'Confirmados', '#2563eb'], ['admitido', 'En sala', '#7c3aed'], ['realizado', 'Terminados', '#059669']];
+function tablero(ctx, lista, hoy) {
+  if (!lista.length) return h('p.ayuda', 'Sin turnos ese día.');
+  const cols = lista.some((x) => x.t.estado === 'suspendido') ? [...COLUMNAS, ['suspendido', 'Suspendidos', '#dc2626']] : COLUMNAS;
+  const x = lista.find((y) => y.id === M.abierto);
+  return h('div', h('div.tablero', ...cols.map(([k, n, c]) => {
+    const l = lista.filter((y) => y.t.estado === k);
+    return h('section.tab-col', { style: { '--col': c }, 'aria-label': `${n}: ${l.length}` }, h('header', h('strong', n), h('span.num', String(l.length))), ...(l.length ? l.map((y) => fichaTablero(y, ctx, hoy)) : [h('p.ayuda', 'Nadie')]));
+  })), x ? h('div.tab-detalle', { id: 'tab-detalle' }, h('div.tab-detalle-tit', h('strong', 'Todo lo de este turno'), h('button.btn-link', { type: 'button', onclick: () => { M.abierto = null; ctx.render(); } }, 'Cerrar')), h('div.turnos-med', filaTurno(x, ctx))) : null);
+}
+/** Lo que todavía falta en cada paso, para verlo sin abrir el turno. */
+function faltantes({ t }, ctx, receta) {
+  const fc = E.firmasConsentimiento(t), cfg = D.configCompleta(ctx.config), l = [];
+  if (['realizado', 'suspendido'].includes(t.estado)) return t.estado === 'realizado' && !t.informe ? ['Cargar hallazgos'] : [];
+  if (E.ordenFalta(t).length) l.push('Orden médica');
+  if (!(t.tipo === 'rsc' && !cfg.rscSedacion) && !E.evaluarPrequirurgico(t.pre, B().ahora(), cfg.validez).completo) l.push('Prequirúrgico');
+  if (t.estado === 'confirmado' && !t.autorizado) l.push('Autorizar en Admisión');
+  if (receta.accion && receta.falta) l.push('Receta');
+  if (!fc.medico && t.estado !== 'pedido') l.push('Tu firma');
+  if (t.estado === 'admitido' && !fc.presencial) l.push('Firma del paciente');
+  return l;
+}
+function fichaTablero(x, ctx, hoy) {
+  const { t } = x, e = E.ESTUDIOS[t.tipo], falta = faltantes(x, ctx, recetaDelTurno(x, ctx)), ab = M.abierto === x.id;
+  const paso = pasoSiguiente(x, ctx, hoy);
+  return h('article.tab-ficha', { style: { '--c1': e.c1 }, 'data-turno': x.id },
+    h('div.tab-ficha-cab', h('strong.num', E.hora(t.hora)), h('span', e.corto)),
+    h('strong.tab-nombre', t.paciente?.n || 'Paciente'),
+    E.estadoVisible(t) === 'condiciones' ? chip('En condiciones', 'ok', 'ok') : null,
+    falta.length ? h('p.tab-falta', h('strong', 'Falta: '), falta.join(' · ')) : t.estado === 'suspendido' ? null : h('p.tab-falta.tab-ok', 'No falta nada'),
+    paso, h('button.btn-link', { type: 'button', 'aria-expanded': String(ab), onclick: () => {
+      M.abierto = ab ? null : x.id; ctx.render();
+      if (!ab) setTimeout(() => document.getElementById('tab-detalle')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60);
+    } }, ab ? 'Cerrar detalle' : 'Ver todo'));
+}
+/** El único botón grande de cada paso. «Admitir» recién aparece el día del estudio. */
+function pasoSiguiente(x, ctx, hoy) {
+  const { t } = x;
+  if (t.estado === 'pedido') return botonConfirmar(x, ctx);
+  if (t.estado === 'confirmado') return t.fecha <= hoy ? botonAdmitir(x) : null;
+  if (t.estado === 'admitido') return botonRealizado(x);
+  if (t.estado === 'realizado' && !t.informe) return botonHallazgos(x, ctx);
+  return null;
+}
+const botonConfirmar = (x, ctx) => h('button.btn.btn--primario', { type: 'button', onclick: (ev) => confirmarPedido(x, ctx, ev.currentTarget) }, icono('ok', { tam: 15 }), 'Confirmar turno');
+const botonAdmitir = (x) => h('button.btn.btn--primario', { type: 'button', onclick: async (ev) => { const b = ev.currentTarget; b.disabled = true; try { await D.marcarEstado(x.pac, x.id, x.t, 'admitido', 'Admitido en Admisión'); toast('Paciente admitido', 'ok'); } catch (e) { console.error(e); toast('No se pudo guardar. Revisá la conexión.', 'error'); b.disabled = false; } } }, icono('ok', { tam: 15 }), 'Admitir');
+const botonRealizado = (x) => h('button.btn.btn--primario', { type: 'button', onclick: async (ev) => {
+  const b = ev.currentTarget;
+  if (!E.firmasConsentimiento(x.t).presencial && !(await confirmar({ titulo: 'Falta la firma del paciente', texto: 'Todavía no firmó el consentimiento de puño y letra. ¿Marcás el estudio como realizado igual?', si: 'Marcar realizado', no: 'Volver' }))) return;
+  b.disabled = true;
+  try { await D.marcarEstado(x.pac, x.id, x.t, 'realizado', 'Estudio realizado'); toast('Estudio marcado como realizado', 'ok'); } catch (e) { console.error(e); toast('No se pudo guardar. Revisá la conexión.', 'error'); b.disabled = false; }
+} }, icono('okCirculo', { tam: 15 }), 'Realizado / egreso');
+const botonHallazgos = (x, ctx) => h('button.btn.btn--primario', { type: 'button', onclick: () => abrirEstudioDesdeTurno(ctx, x) }, icono('editar', { tam: 15 }), x.t.informe ? 'Hallazgos y próximo control' : 'Cargar hallazgos y próximo control');
 
 /** Grilla del día para el médico: cada horario libre u ocupado, con el paciente y el estudio. */
 function grillaDia(ctx, dia, todos) {
@@ -1264,12 +1374,78 @@ function grillaDia(ctx, dia, todos) {
   return tarjeta(`Agenda del ${E.fechaLarga(dia)} · ${ocupados} de ${cupos.length} ocupados`, { icono: 'calendario', seccion: 'endoscopia' },
     h('div.grilla-dia', ...cupos.map((c) => {
       const x = porId[ocup[c]];
-      if (!ocup[c]) return h('div.celda.celda--libre', h('strong.num', E.hora(c)), h('span', 'Libre'));
+      if (!ocup[c]) return h('div.celda.celda--libre', { 'data-cupo': c }, h('strong.num', E.hora(c)), h('span', 'Libre'));
       const e = x ? E.ESTUDIOS[x.t.tipo] : null;
-      return h('button.celda.celda--ocupada', { type: 'button', style: e ? { '--c1': e.c1, '--c2': e.c2 } : null, title: x ? `${x.t.paciente?.n} · ${e.nombre}` : 'Ocupado',
+      const mueve = x && ['pedido', 'confirmado'].includes(x.t.estado) && x.t.fecha >= hoyISO(B().ahora());
+      const el = h(`button.celda.celda--ocupada${mueve ? '.celda--mueve' : ''}`, { type: 'button', style: e ? { '--c1': e.c1, '--c2': e.c2 } : null, title: x ? `${x.t.paciente?.n} · ${e.nombre}` : 'Ocupado',
         onclick: () => { if (x) { M.tab = 'admision'; M.buscar = x.t.codigo; ctx.render(); } } },
         h('strong.num', E.hora(c)), h('span', x?.t.paciente?.n || 'Ocupado'), x ? h('small', `${e.corto} · ${E.ESTADOS[E.estadoVisible(x.t)].nombre}`) : null);
-    })));
+      if (mueve) arrastrable(el, x, ctx, dia);
+      return el;
+    })), h('p.ayuda', 'Para mover un turno, arrastralo a un horario libre o a otro día (en el celular, mantenelo apretado un momento). Antes de cambiar nada te pide confirmar. También podés usar «Cambiar día u hora».'));
+}
+
+/** Arrastrar un turno en la agenda, con mouse o con el dedo. Al soltarlo abre «Cambiar día u hora» con lo elegido: nada cambia sin confirmar. */
+function arrastrable(el, x, ctx, dia) {
+  let ini = null, copia = null, espera = 0, sobre = null, paso = 0, cy = 0, movio = false;
+  const libres = () => new Map(E.horariosLibres(ctx.agenda[dia], E.ocupacionSin(ctx.ocupacion?.[dia], x.id), x.t.tipo, { ahora: B().ahora(), fecha: dia, margen: 0 }).filter((l) => l.hora !== x.t.hora).map((l) => [l.hora, l]));
+  const destino = (px, py) => document.elementFromPoint(px, py)?.closest('.celda[data-cupo], .dias--med .dia[data-dia]') || null;
+  let puede = null;
+  const correr = () => { // cerca del borde de la pantalla, acompaña
+    if (!copia) return;
+    const d = cy < 70 ? -9 : cy > innerHeight - 90 ? 9 : 0;
+    if (d) scrollBy(0, d);
+    paso = requestAnimationFrame(correr);
+  };
+  const empezar = (px, py) => {
+    movio = true; puede = libres();
+    copia = h('div.celda-copia', h('strong.num', E.hora(x.t.hora)), h('span', x.t.paciente?.n || 'Paciente'));
+    document.body.append(copia); document.body.classList.add('arrastrando'); el.classList.add('celda--origen');
+    for (const c of document.querySelectorAll('.celda[data-cupo]')) c.classList.toggle('celda--sirve', puede.has(c.dataset.cupo));
+    mover(px, py); paso = requestAnimationFrame(correr);
+  };
+  const mover = (px, py) => {
+    cy = py; copia.style.transform = `translate(${Math.min(px + 12, innerWidth - 190)}px, ${py - 58}px)`;
+    const d = destino(px, py);
+    if (d !== sobre) { sobre?.classList.remove('suelta-aca'); sobre = d && !(d.dataset.cupo && !puede.has(d.dataset.cupo)) && d.dataset.dia !== dia ? d : null; sobre?.classList.add('suelta-aca'); }
+  };
+  const fin = (px, py, soltar) => {
+    clearTimeout(espera); ini = null;
+    if (!copia) return;
+    cancelAnimationFrame(paso); copia.remove(); copia = null;
+    const d = soltar ? destino(px, py) : null;
+    sobre?.classList.remove('suelta-aca'); sobre = null;
+    document.body.classList.remove('arrastrando'); el.classList.remove('celda--origen');
+    for (const c of document.querySelectorAll('.celda--sirve')) c.classList.remove('celda--sirve');
+    setTimeout(() => { movio = false; }, 50);
+    if (!d || d.dataset.dia === dia) return;
+    if (d.dataset.cupo && !puede.has(d.dataset.cupo)) { toast(x.t.tipo === 'doble' ? 'Ahí no entra: VEDA + VCC necesita dos horarios seguidos libres.' : 'Ese horario ya pasó o no está disponible.', 'aviso', 5000); return; }
+    if (d.dataset.dia && d.disabled) return;
+    cambiarHorario(x, ctx, d.dataset.cupo ? { f: dia, hora: d.dataset.cupo } : { f: d.dataset.dia });
+  };
+  el.addEventListener('click', (e) => { if (movio) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  el.addEventListener('dragstart', (e) => e.preventDefault());
+  el.addEventListener('mousedown', (e) => {
+    if (e.button) return;
+    ini = [e.clientX, e.clientY];
+    const mv = (v) => { if (!ini) return; if (copia) mover(v.clientX, v.clientY); else if (Math.hypot(v.clientX - ini[0], v.clientY - ini[1]) > 6) empezar(v.clientX, v.clientY); };
+    const up = (v) => { quitar(); fin(v.clientX, v.clientY, true); }, esc = (v) => { if (v.key === 'Escape') { quitar(); fin(0, 0, false); } };
+    const quitar = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); removeEventListener('keydown', esc); };
+    addEventListener('mousemove', mv); addEventListener('mouseup', up); addEventListener('keydown', esc);
+  });
+  // Con el dedo: mantener apretado; si se mueve antes, es para deslizar la pantalla
+  el.addEventListener('touchstart', (e) => {
+    if (e.touches.length > 1) { fin(0, 0, false); return; }
+    const p = e.touches[0]; ini = [p.clientX, p.clientY]; clearTimeout(espera);
+    espera = setTimeout(() => { if (ini) { navigator.vibrate?.(15); empezar(...ini); } }, 380);
+  }, { passive: true });
+  el.addEventListener('touchmove', (e) => {
+    const p = e.touches[0];
+    if (copia) { e.preventDefault(); mover(p.clientX, p.clientY); } else if (ini && Math.hypot(p.clientX - ini[0], p.clientY - ini[1]) > 10) { clearTimeout(espera); ini = null; }
+  }, { passive: false });
+  el.addEventListener('touchend', (e) => { const p = e.changedTouches[0]; if (copia) e.preventDefault(); fin(p.clientX, p.clientY, true); });
+  el.addEventListener('touchcancel', () => fin(0, 0, false));
+  el.addEventListener('contextmenu', (e) => { if (copia || ini) e.preventDefault(); });
 }
 
 function filaTurno(x, ctx, conFecha = false) {
@@ -1278,21 +1454,22 @@ function filaTurno(x, ctx, conFecha = false) {
   const e = E.ESTUDIOS[t.tipo];
   const pre = E.evaluarPrequirurgico(t.pre, B().ahora(), D.configCompleta(ctx.config).validez);
   const acc = [];
+  const receta = recetaDelTurno(x, ctx);
   const fc = E.firmasConsentimiento(t);
   const falta = E.ordenFalta(t), ords = Object.entries(t.ordenMedica || {});
   for (const [o, m] of ords) acc.push(h('button.btn.btn--suave', { type: 'button', onclick: () => verOrden(`Orden de ${nombrePara(m.para)} · ${t.paciente?.n || 'Paciente'}`, () => D.traerOrden(x.pac, x.id, o)) }, icono('archivo', { tam: 15 }), ords.length > 1 ? `Ver orden de ${nombrePara(m.para)}` : 'Ver orden médica'));
-  if (t.estado === 'pedido') acc.push(h('button.btn.btn--primario', { type: 'button', onclick: (ev) => confirmarPedido(x, ctx, ev.currentTarget) }, icono('ok', { tam: 15 }), 'Confirmar turno'));
-  if (['confirmado'].includes(t.estado)) acc.push(h('button.btn.btn--primario', { type: 'button', onclick: async () => { await D.marcarEstado(x.pac, x.id, t, 'admitido', 'Admitido en Admisión'); toast('Paciente admitido', 'ok'); } }, icono('ok', { tam: 15 }), 'Admitir'));
+  if (t.estado === 'pedido') acc.push(botonConfirmar(x, ctx));
+  if (t.estado === 'confirmado') acc.push(botonAdmitir(x));
+  if (receta.accion) acc.push(receta.accion);
+  if (receta.cambiar) acc.push(receta.cambiar);
   if (['confirmado', 'admitido', 'realizado'].includes(t.estado) && !fc.presencial) acc.push(h(`button.btn.${t.estado === 'admitido' ? 'btn--primario' : 'btn--suave'}`, { type: 'button', onclick: () => firmarPresencial(x, ctx) }, icono('editar', { tam: 15 }), 'Hacer firmar al paciente'));
   if (['pedido', 'confirmado', 'admitido', 'realizado'].includes(t.estado) && !fc.medico && (fc.paciente || fc.presencial)) acc.push(h('button.btn.btn--suave', { type: 'button', onclick: () => firmarMedico(x, ctx) }, icono('editar', { tam: 15 }), 'Firmar como médico'));
   if (fc.n) acc.push(h('button.btn.btn--suave', { type: 'button', onclick: async () => verConsentimiento(t, docsDe(x, ctx), await D.dniDe(x.pac)) }, icono('ojo', { tam: 15 }), 'Ver consentimiento'));
   if (E.faltaAutorizar(t)) acc.push(h('button.btn.btn--suave', { type: 'button', onclick: async (ev) => { const b = ev.currentTarget; b.disabled = true; try { await D.marcarAutorizado(x.pac, x.id, t, 'consultorio'); toast('Turno en condiciones', 'ok'); } catch (e) { console.error(e); toast('No se pudo guardar. Revisá la conexión.', 'error'); b.disabled = false; } } }, icono('escudo', { tam: 15 }), 'Marcar autorizado'));
-  if (t.estado === 'admitido') acc.push(h('button.btn.btn--primario', { type: 'button', onclick: async () => {
-    if (!fc.presencial && !(await confirmar({ titulo: 'Falta la firma del paciente', texto: 'Todavía no firmó el consentimiento de puño y letra. ¿Marcás el estudio como realizado igual?', si: 'Marcar realizado', no: 'Volver' }))) return;
-    await D.marcarEstado(x.pac, x.id, t, 'realizado', 'Estudio realizado'); toast('Estudio marcado como realizado', 'ok'); } }, icono('okCirculo', { tam: 15 }), 'Realizado / egreso'));
+  if (t.estado === 'admitido') acc.push(botonRealizado(x));
   if (['pedido', 'confirmado', 'suspendido'].includes(t.estado)) acc.push(h('button.btn.btn--suave', { type: 'button', onclick: () => cambiarHorario(x, ctx) }, icono('calendario', { tam: 15 }), 'Cambiar día u hora'));
   if (['confirmado', 'admitido', 'suspendido'].includes(t.estado)) acc.push(h('button.btn.btn--suave', { type: 'button', onclick: () => suspender(x, ctx) }, icono('reloj', { tam: 15 }), t.estado === 'suspendido' ? 'Reintentar reprogramación' : 'Suspender y reprogramar'));
-  if (['admitido', 'realizado'].includes(t.estado)) acc.push(h('button.btn.btn--primario', { type: 'button', onclick: () => abrirEstudioDesdeTurno(ctx, x) }, icono('editar', { tam: 15 }), t.informe ? 'Hallazgos y próximo control' : 'Cargar hallazgos y próximo control'));
+  if (['admitido', 'realizado'].includes(t.estado)) acc.push(botonHallazgos(x, ctx));
   if (['confirmado', 'admitido'].includes(t.estado)) acc.push(h('button.btn.btn--suave', { type: 'button', onclick: async (ev) => { const b = ev.currentTarget; b.disabled = true; await avisarPaciente(x, ctx, 'turno'); b.disabled = false; } }, icono('campana', { tam: 15 }), 'Reenviar correo'));
   if (ctx.indice?.[x.pac]) acc.push(h('button.btn.btn--suave', { type: 'button', onclick: () => ctx.abrirFicha(x.pac) }, icono('usuario', { tam: 15 }), 'Ficha'));
   if (['pedido', 'confirmado', 'suspendido'].includes(t.estado)) acc.push(h('button.btn-link.btn-peligro', { type: 'button', onclick: () => cancelarDesdeConsultorio(x, ctx) }, 'Cancelar turno'));
@@ -1300,7 +1477,7 @@ function filaTurno(x, ctx, conFecha = false) {
     h('div.turno-med-hora', h('strong.num', E.hora(t.hora)), h('small', conFecha ? `${E.fechaCorta(t.fecha)} · ${e.corto}` : e.corto)),
     h('div.turno-med-info',
       h('strong', t.paciente?.n || 'Paciente'), h('small', `DNI •••${t.paciente?.d3 || ''} · ${t.datos?.cobertura || 'Sin cobertura'}${t.datos?.afiliado ? ' ' + t.datos.afiliado : ''} · Acomp.: ${t.datos?.acompNombre || '—'} ${t.datos?.acompTel || ''}`),
-      h('div.chips', chip(E.ESTADOS[est].nombre, E.ESTADOS[est].tono), t.tipo === 'rsc' && !D.configCompleta(ctx.config).rscSedacion ? chip('Sin sedación', 'info', 'matraz') : chip(pre.completo ? 'Prequirúrgico OK' : 'Prequirúrgico incompleto', pre.completo ? 'ok' : 'peligro', 'matraz'), E.turnoActivo(t) ? chip(!falta.length ? 'Orden médica cargada' : ords.length ? `Falta la orden de ${falta.map(nombrePara).join(' y ')}` : 'Sin orden médica', falta.length ? 'aviso' : 'ok', 'archivo') : null, h('span.chip.chip--neutro.num', t.codigo),
+      h('div.chips', chip(E.ESTADOS[est].nombre, E.ESTADOS[est].tono), t.tipo === 'rsc' && !D.configCompleta(ctx.config).rscSedacion ? chip('Sin sedación', 'info', 'matraz') : chip(pre.completo ? 'Prequirúrgico OK' : 'Prequirúrgico incompleto', pre.completo ? 'ok' : 'peligro', 'matraz'), E.turnoActivo(t) ? chip(!falta.length ? 'Orden médica cargada' : ords.length ? `Falta la orden de ${falta.map(nombrePara).join(' y ')}` : 'Sin orden médica', falta.length ? 'aviso' : 'ok', 'archivo') : null, receta.chip, h('span.chip.chip--neutro.num', t.codigo),
         t.estado === 'cancelado' ? null : chip(fc.completo ? 'Consentimiento completo' : `Consentimiento: ${fc.n} de 3 firmas`, fc.completo ? 'ok' : 'info', 'huella'),
         t.estado === 'confirmado' ? chip(t.autorizado ? `Autorizado en Admisión${t.autorizadoPor === 'paciente' ? ' (lo avisó el paciente)' : t.autorizadoPor === 'admision' ? ' ✓' : ' (lo marcaste vos)'}` : 'Falta autorizar en Admisión', t.autorizado ? 'ok' : 'neutro', 'escudo') : null,
         t.recordatorio ? chip(`Recordatorio enviado ${fechaHora(t.recordatorio)}`, 'info', 'campana') : t.estado === 'confirmado' ? chip('Recordatorio: 48 h antes', 'neutro', 'campana') : null,
@@ -1470,10 +1647,10 @@ async function aprobarEnvio(id, e, ctx, btn, gemelos = []) {
   if (!(await mandarEnvio(id, e, ctx, gemelos))) btn.disabled = false;
 }
 /** Manda un envío ya revisado y lo cierra. Si falla, sigue en «Para revisar» para reintentar. */
-async function mandarEnvio(id, e, ctx, gemelos = [], t = turnoDe(ctx, e)) {
+async function mandarEnvio(id, e, ctx, gemelos = [], t = turnoDe(ctx, e), receta = null) {
   const { estado, creado, por, email, editado, ...datos } = e;
   if (AVISOS_CORTOS.includes(e.tipo)) datos.ticket = null;
-  datos.secciones = conAutorizar(datos.secciones, e.tipo, t);
+  datos.secciones = [...conAutorizar(datos.secciones, e.tipo, t), ...(t && ['turno', 'reprogramado'].includes(e.tipo) ? seccionOrden(receta || recetaDe(ctx.recetas?.[e.pac], e.turno)?.r, t) : [])];
   const qr = e.codigo && !AVISOS_CORTOS.includes(e.tipo) ? await qrPNG(urlTurno(e.codigo)).catch(() => null) : null;
   const r = await D.enviarCorreo({ ...datos, secciones: unRp(datos.secciones), qr }).catch((er) => { console.warn(er); return { error: true }; });
   if (r?.error) { toast('El correo no salió. Quedó en Endoscopia → Envíos: probá de nuevo desde ahí.', 'error', 9000); return false; }
@@ -1630,14 +1807,17 @@ function tabConfig(ctx) {
       h('div.grid-2.firma-grid',
         h('div.campo', h('label', 'Firma actual'), firmaPrev, h('label.btn.btn--suave.subir-firma', icono('subir', { tam: 15 }), 'Subir imagen de la firma', archivo)),
         h('div.campo', h('label', 'O firmá acá'), firma.el)),
-      h('label.check.check--legal', autoriza, h('span', h('strong', 'Autorizo que la app emita con mi firma las órdenes de prequirúrgico '), '(laboratorio, ECG con lectura cardiológica e interconsulta con Anestesiología) a los pacientes que las pidan al sacar turno de endoscopia.'))),
+      h('label.check.check--legal', autoriza, h('span', h('strong', 'Autorizo que la app emita con mi firma las órdenes de prequirúrgico '), '(laboratorio, ECG con lectura cardiológica e interconsulta con Anestesiología) a los pacientes que las pidan al sacar turno de endoscopia. La receta de la preparación sale con esta misma firma cuando vos confirmás el turno.'))),
     tarjeta('Lugar y preparación', { icono: 'inicio', seccion: 'endoscopia' },
       h('div.grid-form', f('Nombre del servicio', 'lugar.nombre', { maxlength: 80 }), f('Dirección', 'lugar.direccion', { maxlength: 120 }),
         f('Preparación para colonoscopia', 'preparacion', { type: 'select', opciones: Object.entries(E.PREPARACIONES).map(([k, p]) => [k, p.nombre]) }),
         f('Preparación para rectoscopia', 'prepRsc', { type: 'select', opciones: Object.entries(E.PREP_RSC).map(([k, p]) => [k, p.nombre]) }),
         f('Duración de cupo por defecto (min)', 'minutos', { type: 'number', maxlength: 3 })),
-      aviso('info', 'Fosfo-Dom (fosfato de sodio): la guía ESGE no lo recomienda de rutina por el riesgo de daño renal. Si lo elegís, la app avisa en cada turno de pacientes de 65 años o más, o con enfermedad renal o cardíaca, para cambiarlo por polietilenglicol.'),
+      aviso('info', 'Esta es la preparación habitual. Si en un paciente no conviene, la app la cambia sola: PicoPrep entre los 65 y los 70 años o con remedios para la presión o antiinflamatorios, y polietilenglicol de 4 litros con más de 70 años, riñón, corazón, cirrosis, embarazo, Crohn o colitis, colostomía, diuréticos o una limpieza anterior insuficiente. Siempre ves cuál eligió y por qué al confirmar, y la podés cambiar.'),
       h('label.check', h('input', { type: 'checkbox', checked: !!st.rscSedacion, onchange: (e) => { st.rscSedacion = e.target.checked; } }), h('span', 'La rectoscopia se hace con sedación (pide prequirúrgico y acompañante)'))),
+    tarjeta('Recetas de la preparación', { icono: 'archivo', seccion: 'endoscopia' },
+      h('p', 'Al confirmar una colonoscopia, la app hace la receta con su número y tu firma, y el paciente la recibe con el correo del turno. En «Recetas» te queda la lista para transcribirlas. Las de OSEF, Plan SUMAR, Incluir Salud y PROMEFU las subís vos.'),
+      h('div.grid-form', f('Dirección del recetario de OSEF', 'recetario.osef', { type: 'url', maxlength: 200, placeholder: 'https://…' }, { ayuda: 'Opcional: agrega el botón «Abrir OSEF».' }))),
     tarjeta('Lo que recibe el paciente', { icono: 'campana', seccion: 'endoscopia' },
       h('p', 'Ningún turno se confirma solo: el paciente pide el horario y vos lo confirmás. Los cambios y las cancelaciones le llegan por correo en el momento.'),
       h('p.ayuda', 'Plantillas: agregá tus indicaciones para cada estudio (se suman a la preparación y a las recomendaciones) y mirá el resultado en PDF o Word antes de guardar.'),

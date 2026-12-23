@@ -15,7 +15,8 @@ import { backend, purgarVencidos, purgarRetencion, verificarIdentidad, guardarNo
 import { vistaHistorial } from './historial.js';
 import { CONFIG } from '../config.js';
 import { vistaMensajesMedico, cerrarMensajes, abrirConversacion, sinResponder } from './mensajes.js';
-import { vistaEndoMedico } from './endoscopia.js';
+import { vistaEndoMedico, conAvisos } from './endoscopia.js';
+import { libroPaciente } from './recetas.js';
 import { vistaSeguimientoMedico } from './seguimiento.js';
 import * as DE from '../data/endoscopia.js';
 import { ESTUDIOS, fechaCorta, hora as horaTurno } from '../engine/endoscopia.js';
@@ -38,7 +39,7 @@ const CONFIG_APP = 'Metria';
 const RIESGO = { 'muy-alto': ['Muy alto', 'peligro'], alto: ['Alto', 'peligro'], intermedio: ['Intermedio', 'aviso'], limite: ['Limítrofe', 'aviso'], bajo: ['Bajo', 'ok'] };
 // Lo digestivo primero (datos, estudios, notas); lo metabólico y cardiovascular después, como complemento
 const PESTANAS = [
-  ['resumen', 'Resumen', 'grafico', 'panel'], ['datos', 'Datos', 'datos', 'datos'], ['estudios', 'Estudios', 'carpeta', 'estudios'], ['notas', 'Notas', 'editar', 'ayuda'],
+  ['resumen', 'Resumen', 'grafico', 'panel'], ['datos', 'Datos', 'datos', 'datos'], ['estudios', 'Estudios', 'carpeta', 'estudios'], ['recetas', 'Recetas', 'archivo', 'endoscopia'], ['notas', 'Notas', 'editar', 'ayuda'],
   ['metabolismo', 'Metabolismo', 'llama', 'metabolismo'], ['cuerpo', 'Cuerpo', 'cuerpo', 'cuerpo'], ['corazon', 'Corazón', 'corazon', 'corazon'], ['laboratorio', 'Laboratorio', 'matraz', 'laboratorio'],
   ['tratamiento', 'Tratamiento', 'jeringa', 'tratamiento'], ['plan', 'Plan integral', 'objetivo', 'plan'], ['accesos', 'Accesos', 'ojo', 'privacidad'],
 ];
@@ -83,13 +84,14 @@ export function appMedico(perfil, { onSalir }) {
   bajas.push(B.escuchar('mensajesEstado', (v) => { S.msj = v || {}; programar(); }));
   bajas.push(B.escuchar('indice', (v) => { S.indice = v || {}; if (!S.ficha) programar(); }));
   // Endoscopia: configuración, agenda, cupos y todos los turnos (en vivo)
-  const endoVivo = () => { if (['endoscopia', 'panel'].includes(ruta().sec) || (ruta().sec === 'pacientes' && !S.ficha)) programar(); };
+  const endoVivo = () => { if (['endoscopia', 'panel'].includes(ruta().sec) || (ruta().sec === 'pacientes' && (!S.ficha || ruta().tab === 'recetas'))) programar(); };
   bajas.push(B.escuchar('endoConfig', (v) => { S.endo.config = v; endoVivo(); }));
   bajas.push(B.escucharDesde('agendaEndo', hoyISO(B.ahora()), (v) => { S.endo.agenda = v || {}; endoVivo(); }));
   bajas.push(B.escucharDesde('ocupacionEndo', hoyISO(B.ahora()), (v) => { S.endo.ocupacion = v || {}; endoVivo(); }));
   bajas.push(B.escuchar('enviosEndo', (v) => { S.endo.envios = v || {}; endoVivo(); }));
   bajas.push(B.escuchar('esperaEndo', (v) => { S.endo.esperas = v || {}; endoVivo(); }));
   bajas.push(B.escuchar('turnosEndo', (v) => { S.endo.turnos = v || {}; endoVivo(); }));
+  bajas.push(B.escuchar('recetasPrep', (v) => { S.endo.recetas = v || {}; endoVivo(); }));
   // Seguimiento a 10 años: estudios, hallazgos, histología y controles de todos los pacientes (en vivo)
   bajas.push(B.escuchar('seguimiento', (v) => { S.seguimiento = v || {}; if (['seguimiento', 'endoscopia', 'panel'].includes(ruta().sec)) programar(); }));
   bajas.push(B.escuchar('solicitudes', (v) => { S.solicitudes = v || {}; if (ruta().sec === 'panel') programar(); }));
@@ -328,6 +330,7 @@ export function appMedico(perfil, { onSalir }) {
       case 'tratamiento': cuerpo = F.pac.plan ? panelTratamientoMedico({ plan: F.pac.plan, tolerancia: F.pac.tolerancia, pacUid: F.uid, medico: perfil }) : resumen(ev, F); break;
       case 'plan': cuerpo = vistaPlan(ev, { rol: 'medico', pacUid: F.uid, medico: perfil }); break;
       case 'estudios': cuerpo = panelEstudiosMedico({ pacUid: F.uid, paciente: nombre, estudios: F.estudios, verificado: !!F.verif, lumen: F.lumen, turnos: F.turnos }); break;
+      case 'recetas': cuerpo = libroPaciente(conAvisos({ perfil, indice: S.indice, ...S.endo, render }), F.uid); break;
       case 'notas': cuerpo = vistaNotas(F); break;
       case 'accesos': cuerpo = vistaAccesos(F); break;
       default: cuerpo = resumen(ev, F);
@@ -422,7 +425,7 @@ export function appMedico(perfil, { onSalir }) {
 
   function vistaAccesos(F) {
     const reg = Object.values(F.auditoria || {}).sort((a, b) => b.cuando - a.cuando);
-    const ACC = { 'alta-cuenta': 'Creó la cuenta', subio: 'Subió un estudio', abrio: 'Abrió un estudio', 'vio-orden-medica': 'Abrió la orden médica', descargo: 'Descargó un estudio', borro: 'Borró un estudio', 'borrado-automatico': 'Borrado automático', plan: 'Plan indicado', 'verifico-identidad': 'Verificó identidad', 'quito-verificacion': 'Quitó verificación', 'turno-endoscopia': 'Turno de endoscopia', 'orden-prequirurgico': 'Órdenes del prequirúrgico', 'informe-endoscopia': 'Informe de endoscopia', 'edito-datos': 'Editó datos personales' };
+    const ACC = { 'alta-cuenta': 'Creó la cuenta', subio: 'Subió un estudio', abrio: 'Abrió un estudio', 'entrego-receta': 'Entregó una receta', 'descargo-receta': 'Descargó la receta', 'vio-receta': 'Abrió la receta', 'vio-orden-medica': 'Abrió la orden médica', descargo: 'Descargó un estudio', borro: 'Borró un estudio', 'borrado-automatico': 'Borrado automático', plan: 'Plan indicado', 'verifico-identidad': 'Verificó identidad', 'quito-verificacion': 'Quitó verificación', 'turno-endoscopia': 'Turno de endoscopia', 'orden-prequirurgico': 'Órdenes del prequirúrgico', 'informe-endoscopia': 'Informe de endoscopia', 'edito-datos': 'Editó datos personales' };
     const tit = (id) => F.estudios[id]?.titulo || (id ? 'estudio ya borrado' : '');
     return h('div.seccion', heroe('privacidad', 'Registro de accesos', 'Quién abrió, descargó, subió o borró, y cuándo. El paciente ve este mismo registro.'),
       reg.length ? h('ul.auditoria', ...reg.map((r) => h('li', h('span.aud-ico', icono(r.accion === 'descargo' ? 'bajar' : r.accion === 'abrio' ? 'ojo' : 'info', { tam: 16 })),

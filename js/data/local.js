@@ -143,6 +143,9 @@ function puedeLeer(ruta) {
   switch (a) {
     case 'endoConfig': case 'agendaEndo': case 'ocupacionEndo': case 'esperaAnon': return true;
     case 'ordenMedicaArchivos': return !!b && (med || b === sesion.uid);
+    case 'contadorRecetas': return med;
+    case 'recetasPrep': return med || b === sesion.uid;
+    case 'recetasPrepArchivos': return med || (b === sesion.uid && arbol.recetasPrep?.[b]?.[c]?.estado === 'emitida');
     case 'estudiosLumenLlave': return b === sesion.uid;
     case 'estudiosLumen': case 'mensajes': case 'mensajesEstado': return med || b === sesion.uid;
     case 'turnosEndo': case 'esperaEndo': return med || (b === sesion.uid);
@@ -184,6 +187,14 @@ function puedeEscribir(ruta, valor) {
     case 'endoConfig': case 'agendaEndo': return med;
     case 'esperaEndo': case 'mensajesEstado': case 'estudiosLumen': case 'estudiosLumenLlave': return med || propio;
     case 'mensajes': return !c ? r.titular && valor === null : !arbol.mensajes?.[b]?.[c] && ((med && valor?.de === 'medico') || (propio && valor?.de === 'paciente' && !!arbol.mensajesEstado?.[b]?.acepto));
+    case 'contadorRecetas': return med && valor === (arbol.contadorRecetas?.[b] || 0) + 1;
+    case 'recetasPrep': {
+      const x = arbol.recetasPrep?.[b]?.[c];
+      if (!c) return r.titular && valor === null;
+      if (med) return !x ? !d && valor?.estado === 'preparada' && valor.num > (arbol.contadorRecetas?.[valor.anio] || 0) : x.estado === 'preparada' || (x.estado === 'emitida' && ((['estado', 'anulada', 'motivo'].includes(d) && (d !== 'estado' || valor === 'anulada')) || (d === 'transcripta' && !x.transcripta)));
+      return propio && ['descargada', 'comprada'].includes(d) && x?.estado === 'emitida' && !x[d];
+    }
+    case 'recetasPrepArchivos': { const e = arbol.recetasPrep?.[b]?.[c]?.estado; return !c ? r.titular && valor === null : med && !!e && (valor === null ? e !== 'emitida' : e === 'preparada'); }
     case 'enviosEndo': return med || (!!valor && !c && !arbol.enviosEndo?.[b] && valor.pac === sesion.uid && valor.estado === 'pendiente');
     case 'esperaAnon': return med || (valor !== null && !arbol.esperaAnon?.[b]) || (valor === null && arbol.esperaEndo?.[sesion.uid]?.anon === b);
     case 'ocupacionEndo': {
@@ -255,7 +266,7 @@ export function vencido(meta) {
 const denegado = (ruta) => Object.assign(new Error(`Permiso denegado: ${partes(ruta)[0]}`), { code: 'PERMISSION_DENIED' });
 
 /* ---------- Archivos (almacén aparte) ---------- */
-const esArchivo = (ruta) => ['estudiosArchivos', 'ordenMedicaArchivos'].includes(partes(ruta)[0]);
+const esArchivo = (ruta) => ['estudiosArchivos', 'ordenMedicaArchivos', 'recetasPrepArchivos'].includes(partes(ruta)[0]);
 async function leerArchivo(ruta) {
   const ps = partes(ruta);
   if (ps.length === 4) return tx('archivos', 'readonly', (s) => req(s.get(ps.join('/'))));

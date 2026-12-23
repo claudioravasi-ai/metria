@@ -32,7 +32,11 @@ export function tarjetaEndoscopias({ pac, rol, lumen, llaves = {}, turnos }) {
   }
 }
 
-function sumar(pac, rol, lumen) {
+/** Lo que trajo el botón «Sumar a METRIA» de LUMEN, una sola vez. Devuelve el enlace o null. */
+export function traidoDeLumen() {
+  try { const x = sessionStorage.getItem('metria-lumen'); sessionStorage.removeItem('metria-lumen'); return x ? enlaceLumen(...x.match(/^i=(.+)&k=(.+)$/).slice(1)) : null; } catch { return null; }
+}
+export function sumar(pac, rol, lumen, enlace = null) {
   let lector = null, m = null;
   const cuerpo = h('div.endo-sumar');
   const pedir = (error) => {
@@ -79,4 +83,5 @@ function sumar(pac, rol, lumen) {
   };
   pedir();
   m = modal({ titulo: 'Sumar una endoscopía', cuerpo, alCerrar: () => lector?.detener() });
+  if (enlace) leido(enlace);
 }

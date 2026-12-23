@@ -25,7 +25,7 @@ async function salir(motivo) {
   dejarDeVigilar?.(); dejarDeVigilar = null;
   if (actual) { const a = actual; actual = null; a.detener?.(); }
   cerrarTodos();
-  try { sessionStorage.removeItem('metria-puerta'); sessionStorage.removeItem('metria-crear-pin'); /* restos de la 1.6.1 */ } catch { /* */ }
+  try { sessionStorage.removeItem('metria-puerta'); sessionStorage.removeItem('metria-lumen'); sessionStorage.removeItem('metria-crear-pin'); /* restos de la 1.6.1 */ } catch { /* */ }
   await backend().salir();
 }
 
@@ -35,7 +35,9 @@ async function alCambiar(u) {
   if (actual) { const a = actual; actual = null; a.detener?.(); }
   dejarDeVigilar?.(); dejarDeVigilar = null;
   cerrarTodos();
-  if (!u) { history.replaceState(null, '', location.pathname); portada(); return; }
+  if (!u) { history.replaceState(null, '', location.pathname); portada();
+    try { if (sessionStorage.getItem('metria-lumen')) toast('Entrá con tu cuenta de paciente y sumamos tu endoscopía a la lista.', 'info', 9000); } catch { /* */ }
+    return; }
   if (!u.verificado) { pantallaVerificar(u, () => { ultimoUid = undefined; alCambiar({ ...u, verificado: true }); }); return; }
   splash('Abriendo tu espacio…');
   let perfil;
@@ -83,6 +85,12 @@ async function iniciar() {
       const { pantallaCompartido } = await import('./views/compartido.js');
       await pantallaCompartido(comp[1], { onEntrar: () => { history.replaceState(null, '', location.pathname); location.reload(); } });
       return;
+    }
+    // Botón «Sumar a METRIA» de LUMEN: …/#lumen/i=…&k=… Se guarda en esta pestaña y se borra de la dirección en el acto
+    const lum = /^#lumen\/(i=[\w-]{22}&k=[\w-]{43})$/.exec(location.hash);
+    if (lum) {
+      try { sessionStorage.setItem('metria-lumen', lum[1]); } catch { /* */ }
+      history.replaceState(null, '', location.pathname);
     }
     // Estado público del turno: el QR del ticket abre ?turno=MTR-XXXX-XXXX
     const codigo = new URLSearchParams(location.search).get('turno');

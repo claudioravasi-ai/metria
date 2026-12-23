@@ -2,8 +2,9 @@
 
 const te = new TextEncoder();
 
-export async function sha256hex(texto) {
-  const b = await crypto.subtle.digest('SHA-256', te.encode(String(texto)));
+export const sha256hex = (texto) => sha256bytes(te.encode(String(texto)));
+export async function sha256bytes(datos) {
+  const b = await crypto.subtle.digest('SHA-256', datos);
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 

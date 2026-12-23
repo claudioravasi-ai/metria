@@ -10,6 +10,7 @@
    Fuentes (resumidas en FUENTES): ESGE, USMSTF 2025, ASGE/ACG 2022,
    BSG/ESGE 2021, ASA 2023 y guía multisocietaria GLP-1 2024.
    ============================================================ */
+import { prepAuto, motivosContra, extrasPrep, ostomiaDe, OSTOMIAS, RP, FUENTES_PREP } from './recetas.js';
 
 export const ESTUDIOS = {
   veda: {
@@ -70,19 +71,34 @@ export const ANTECEDENTES = [
   ['renal', 'Enfermedad renal crónica'],
   ['constipacion', 'Constipación crónica (menos de 3 evacuaciones por semana)'],
   ['cirugiaAbd', 'Cirugía abdominal previa'],
+  ['ostomia', 'Tengo una bolsa en la panza (colostomía, Hartmann, Chiffle u otra)'],
+  ['prepMala', 'En una colonoscopia anterior la limpieza no alcanzó'],
+  ['eii', 'Enfermedad de Crohn o colitis ulcerosa'],
+  ['cirrosis', 'Cirrosis o líquido en la panza (ascitis)'],
+  ['g6pd', 'Déficit de G6PD (favismo) o fenilcetonuria'],
   ['embarazo', 'Embarazo posible o en curso'],
   ['latex', 'Alergia al látex'],
   ['anestesiaPrev', 'Problemas con una anestesia anterior'],
 ];
 
 export const PREPARACIONES = {
-  peg4: { nombre: 'Polietilenglicol 4 litros en dosis dividida', tarde: '2 litros entre las 19 y las 21 h (un vaso de 250 ml cada 15 minutos)', manana: '2 litros a partir de 5 horas antes del estudio, terminando como mínimo 2 horas antes' },
-  peg2: { nombre: 'Polietilenglicol 2 litros con ascorbato en dosis dividida', tarde: '1 litro de la solución + 500 ml de líquidos claros entre las 19 y las 21 h', manana: '1 litro de la solución + 500 ml de líquidos claros desde 5 horas antes, terminando como mínimo 2 horas antes' },
-  pico: { nombre: 'Picosulfato sódico con citrato de magnesio en dosis dividida', tarde: '1 sobre disuelto en 150 ml de agua a las 19 h y después 1,5 litros de líquidos claros', manana: '1 sobre 5 horas antes del estudio y 1 litro de líquidos claros, terminando como mínimo 2 horas antes' },
+  peg4: { nombre: 'Polietilenglicol 4 litros en dosis dividida', tarde: '2 litros entre las 19 y las 21 h (un vaso de 250 ml cada 15 minutos)', manana: '2 litros desde las {ini} (un vaso de 250 ml cada 15 minutos), para terminar antes de las {fin}' },
+  peg2: { nombre: 'Polietilenglicol 2 litros con ascorbato en dosis dividida', tarde: '1 litro de la solución + 500 ml de líquidos claros entre las 19 y las 21 h', manana: '1 litro de la solución + 500 ml de líquidos claros desde las {ini}, para terminar antes de las {fin}' },
+  // Sinastal One (Rossmore, ANMAT certificado 59.495, disposición 2888/2024): 500 ml en media hora + 500 ml de líquidos claros, dos veces
+  peg1: { nombre: 'Polietilenglicol 1 litro con ascorbato (Sinastal One) en dos tomas de medio litro', tarde: 'a las 19 h, el sobre «Dosis 1» con agua hasta 500 ml, de a poco en media hora, y después 500 ml de líquidos claros en la media hora siguiente', manana: 'a las {ini}, los sobres «Dosis 2 A» y «Dosis 2 B» juntos con agua hasta 500 ml, de a poco en media hora, y después 500 ml de líquidos claros, para terminar antes de las {fin}' },
+  // PicoPrep: igual que en la preparación de la app de programación quirúrgica (HRU). Mañana: 17 h y 23:30 h del día anterior.
+  // Tarde: 20 h del día anterior y 10 h del mismo día (antes si el turno es temprano: ver tomaTarde). Ayuno total 3 h.
+  pico: {
+    nombre: 'PicoPrep (picosulfato de sodio con magnesio) en dos tomas', seguidas: true, ayuno: 3, soloLiquidos: true,
+    tarde: 'el día anterior a las 17 h, un sobre disuelto en un vaso de agua y después, de a poco, al menos 2 litros de líquidos claros; a las 23:30 h, el segundo sobre de la misma manera',
+    manana: 'no hace falta otra toma: ya tomaste las dos el día anterior',
+    tardeT: 'a las 20 h, un sobre disuelto en un vaso de agua y después, de a poco, al menos 2 litros de líquidos claros',
+    mananaT: 'a las {10} h, el segundo sobre disuelto en un vaso de agua y después, de a poco, al menos 2 litros de líquidos claros',
+  },
   // Fosfo-Dom (fosfato de sodio oral, Laboratorio Domínguez): esquema del laboratorio en dos tomas de 45 ml.
   // Turno a la mañana: 15 h y 22 h del día anterior. Turno a la tarde: 21 h del día anterior y 8 h del mismo día.
   fosfodom: {
-    nombre: 'Fosfo-Dom (fosfato de sodio) en dos tomas de 45 ml', fosfato: true,
+    nombre: 'Fosfo-Dom (fosfato de sodio) en dos tomas de 45 ml', fosfato: true, seguidas: true,
     tarde: 'el día anterior a las 15 h, un frasco de 45 ml disuelto en un vaso de agua (250 ml) y después 1 litro de agua o líquidos claros; a las 22 h, el segundo frasco de la misma manera',
     manana: 'no hace falta otra toma: ya tomaste las dos el día anterior. Seguí con líquidos claros',
     tardeT: 'a las 21 h, un frasco de 45 ml disuelto en un vaso de agua (250 ml) y después 1 litro de agua o líquidos claros',
@@ -91,13 +107,36 @@ export const PREPARACIONES = {
   },
 };
 
+/** Segunda toma del turno de tarde: 10 h, o 5 h antes si el turno es temprano, para no pisar el ayuno. */
+export const tomaTarde = (txt, hh) => txt.replace('{ini}', hora(deMin(Math.max(0, aMin(hh) - 300)))).replace('{fin}', hora(deMin(Math.max(0, aMin(hh) - 120)))).replace('{10}', hora(deMin(Math.min(600, aMin(hh) - 300))).replace(/^0/, '').replace(':00', ''));
+
+/** Consejos para tomarla. Fuentes: prospecto de Sinastal One (ANMAT 2888/2024), CEMIC, consenso USMSTF 2025. */
+const esPeg = (id) => ['peg4', 'peg2', 'peg1'].includes(id);
+const comoTomarla = (id) => [
+  esPeg(id) ? 'Prepará el líquido con agua, como dice el envase, tapalo y dejalo en la heladera: frío se tolera mejor. Tomalo con sorbete y sin saborearlo.' : 'Disolvé cada toma en agua fría justo antes de tomarla. Después alterná los líquidos claros: agua, caldo, té, bebida deportiva.',
+  id === 'peg4' ? 'Son muchos vasos: de a uno cada 15 minutos, sin apuro. Los 4 litros van repartidos en dos días, nunca de una vez.' : null,
+  esPeg(id) ? 'No le agregues azúcar, leche ni jugos rojos o violetas.' : null,
+  'Si te da náuseas o se te hincha la panza, pará media hora, caminá un poco y seguí más despacio. Si vomitás más de una vez, llamá.',
+  'Tus remedios de siempre tomalos al menos 2 horas antes de cada toma: si van juntos, no se absorben bien. Los anticoagulantes y los de la diabetes, solo como te indicaron.',
+  'Las dos tomas son igual de importantes: si te salteás la segunda, el estudio puede no servir y hay que repetirlo.',
+  'Pará y andá a una guardia si tenés dolor fuerte de panza, sangrado, desmayo o confusión.',
+];
+
 /** Preparación para rectosigmoidoscopia (enemas de fosfato de sodio, tipo Fleet o Enemol). */
 export const PREP_RSC = {
   enema2: { nombre: 'Dos enemas de fosfato de sodio', pasos: ['Primer enema 2 horas antes del estudio: acostado/a sobre el lado izquierdo, introducí la cánula y vaciá el frasco; aguantalo 5 a 10 minutos y después andá al baño.', 'Segundo enema 1 hora antes del estudio, de la misma manera.'] },
   enema1: { nombre: 'Un enema de fosfato de sodio', pasos: ['Un enema 2 horas antes del estudio: acostado/a sobre el lado izquierdo, introducí la cánula y vaciá el frasco; aguantalo 5 a 10 minutos y después andá al baño. Si no evacuás bien, aplicá un segundo enema 1 hora antes.'] },
 };
 
+const ENEMA_SUERO = 'acostado/a sobre el lado izquierdo, con las piernas un poco dobladas, introducí la cánula lubricada con cuidado y sin forzar, dejá entrar despacio los 250 ml de solución fisiológica tibia, aguantá 5 a 10 minutos (o lo que puedas) y evacuá en el inodoro';
+const pasosEnema = (hh) => [
+  `Primer enema por el ano a las ${hora(deMin(aMin(hh) - 180))} (3 horas antes): ${ENEMA_SUERO}.`,
+  `Segundo enema a las ${hora(deMin(aMin(hh) - 120))} (2 horas antes), de la misma manera.`,
+  'No uses enemas de fosfato (Fleet, Enemol). Si no podés pasar la cánula, te duele o sangra, no sigas y avisá en Admisión.',
+];
+
 export const FUENTES = [
+  ...FUENTES_PREP,
   'ESGE — Preparación intestinal para colonoscopia, actualización 2019 (Hassan y col., Endoscopy 2019): no recomienda el fosfato de sodio de rutina por el riesgo renal.',
   'Laboratorio Domínguez — esquema de preparación con Fosfo-Dom (turnos de mañana y de tarde) y prospecto.',
   'Protocolos de preparación para rectosigmoidoscopia flexible con enemas de fosfato (centros de endoscopia de EE. UU. y España).',
@@ -318,7 +357,12 @@ export function factores(datos = {}, extra = {}) {
 export function alertasMedico(datos = {}, { tipo, config = {}, edad } = {}) {
   const a = datos.antecedentes || {};
   const out = [];
-  if (['vcc', 'doble'].includes(tipo) && PREPARACIONES[config.preparacion]?.fosfato && (a.renal || a.corazon || (edad ?? 0) >= 65)) out.push('Fosfo-Dom NO recomendado (edad ≥ 65, riñón o corazón): indicar polietilenglicol');
+  if (['vcc', 'doble'].includes(tipo)) {
+    const p = prepAuto({ tipo, datos }, config, edad);
+    if (!p.prep) out.push(`Elegí vos la preparación: ${p.porque.join(', ')}`);
+    else if (p.porque.length) out.push(`Preparación cambiada a ${RP[p.prep].corto}: ${p.porque.join(', ')}`);
+  }
+  if (ostomiaDe(datos)) out.push(OSTOMIAS[ostomiaDe(datos)].corto);
   if (a.anticoagulante) out.push('Anticoagulado: indicar manejo periendoscópico');
   if (a.antiagregante) out.push('Antiagregado: evaluar si se hará polipectomía');
   if (a.glp1) out.push('Usa agonista de GLP-1: dieta líquida 24 h');
@@ -340,18 +384,32 @@ const presentarse = (h) => deMin(Math.max(0, aMin(h) - 30));
  * config: { medico: { nombre, matricula }, lugar: { nombre, direccion }, preparacion }
  */
 export function documentos({ paciente = {}, turno, datos = {}, config = {}, extra = {} }) {
-  const e = ESTUDIOS[turno.tipo];
   const f = factores(datos, extra);
+  const os = ostomiaDe(datos), munon = !!OSTOMIAS[os]?.enemas;
+  const higado = !!datos?.antecedentes?.cirrosis;
+  const colonOs = os && ['vcc', 'doble'].includes(turno.tipo);
+  const viaOs = munon ? 'por la boca de la colostomía y, para ver el recto que quedó cerrado, por el ano' : 'por la boca de la ostomía';
+  const e = colonOs ? { ...ESTUDIOS[turno.tipo], queEs: turno.tipo === 'doble' ? `Se hacen los dos estudios en la misma sedación: primero la endoscopia alta (por la boca) y después la colonoscopia, ${viaOs}.` : `Se observa por dentro el intestino grueso con un tubo flexible con cámara que se introduce ${viaOs}.` } : ESTUDIOS[turno.tipo];
   const colon = ['vcc', 'doble'].includes(turno.tipo);
   const alta = ['veda', 'doble'].includes(turno.tipo);
   const rsc = turno.tipo === 'rsc';
   const sedacion = !rsc || !!config.rscSedacion;
-  const prep = PREPARACIONES[config.preparacion] || PREPARACIONES.peg4;
   const diaAntes = diaISO(new Date(`${turno.fecha}T12:00:00`).getTime() - MS_DIA);
   const tresAntes = diaISO(new Date(`${turno.fecha}T12:00:00`).getTime() - 3 * MS_DIA);
   const tarde = aMin(turno.hora) >= 12 * 60;
   const med = config.medico || {};
   const edadP = paciente.edad ?? (paciente.fechaNac ? Math.floor((Date.now() - new Date(`${paciente.fechaNac}T12:00:00`)) / 31557600000) : null);
+
+  // La que fijó el médico al confirmar o, mientras tanto, la que la app elige para este paciente
+  const auto = colon && !turno.prep ? prepAuto({ tipo: turno.tipo, datos }, config, edadP) : null;
+  const prepId = PREPARACIONES[turno.prep] ? turno.prep : auto?.prep || null;
+  // Sin una preparación segura para elegir sola: no se le indica nada hasta que el médico confirme el turno
+  const porElegir = colon && !prepId;
+  const prep = PREPARACIONES[prepId] || PREPARACIONES.peg4;
+  const suma = colon && prepId ? turno.prepExtra || (turno.prep ? {} : extrasPrep(prepId, datos, edadP)) : {};
+  const ayuno = colon && !porElegir ? prep.ayuno || 2 : 2;
+  const soloLiq = !porElegir && (prep.soloLiquidos || suma.bis || os || f.glp1);
+  const bisCon = suma.bis && !esPeg(prepId) ? ' Antes de la toma, 2 comprimidos de bisacodilo.' : '';
 
   /* Resumen corto (lo primero que lee el paciente) */
   const resumen = [
@@ -365,27 +423,37 @@ export function documentos({ paciente = {}, turno, datos = {}, config = {}, extr
   const pasos = [];
   if (colon) {
     pasos.push({ cuando: `Desde el ${fechaCorta(tresAntes)} (3 días antes)`, que: [
-      'Dieta baja en residuos: carnes, pollo y pescado sin piel, huevo, arroz y fideos blancos, pan blanco, queso, caldos, gelatina.',
+      'Dieta baja en residuos: pollo sin piel, pescado, carne magra, jamón, huevo, arroz y fideos blancos, papa sin cáscara, pan blanco, manteca, queso, yogur sin frutas ni semillas, caldos, gelatina.',
       'Evitá frutas y verduras, legumbres, cereales integrales, semillas (tomate, kiwi, uva, sésamo, chía, lino) y frutos secos.',
       'Suspendé el hierro por boca (si lo tomás) hasta el día del estudio.',
-      'Tomá mucha agua: al menos 2 litros por día.',
+      f.renal || f.corazon || higado ? 'Tomá la cantidad de líquido por día que te indicó tu médico (con riñón, corazón o hígado delicados no hay que pasarse).' : 'Tomá mucha agua: al menos 2 litros por día.',
+      'La receta de la preparación te llega a Metria → Endoscopia → Mis turnos. Te avisamos por correo cuando esté: comprala antes de estos días.',
     ] });
     pasos.push({ cuando: `El ${fechaCorta(diaAntes)} (día anterior)`, que: [
-      'Desayuno y almuerzo livianos bajos en residuos. Después del almuerzo, SOLO líquidos claros: agua, caldo colado, té o café sin leche, jugos sin pulpa, bebidas deportivas, gelatina (no roja ni violeta).',
-      prep.dieta || null,
-      `Preparación indicada: ${prep.nombre}.`,
-      prep.fosfato && !tarde ? `Tomas: ${prep.tarde}.` : `Primera toma: ${tarde && prep.tardeT ? prep.tardeT : prep.tarde}.`,
-      prep.fosfato ? 'Tomá mucho líquido claro durante toda la preparación: el fosfato deshidrata. Si tenés mareos fuertes, vómitos o no orinás, consultá.' : null,
-      'Es normal tener muchas deposiciones: quedate cerca del baño, usá crema protectora y caminá entre vaso y vaso si te da náuseas.',
+      soloLiq ? 'Todo el día SOLO líquidos claros: agua, caldo colado, té o café sin leche, jugos sin pulpa, bebidas deportivas, gelatina (no roja ni violeta). Nada sólido ni leche.'
+        : 'Desayuno y almuerzo livianos bajos en residuos. Después del almuerzo, SOLO líquidos claros: agua, caldo colado, té o café sin leche, jugos sin pulpa, bebidas deportivas, gelatina (no roja ni violeta).',
+      soloLiq || porElegir ? null : prep.dieta || null,
+      porElegir ? 'Preparación: la elige tu médico según tus antecedentes. Te llega con la confirmación del turno.' : `Preparación indicada: ${prep.nombre}.`,
+      suma.bis ? (bisCon ? 'Antes de cada toma, 2 comprimidos de bisacodilo de 5 mg con agua.' : 'A las 15 h, 3 comprimidos de bisacodilo de 5 mg (15 mg) con agua.') : null,
+      porElegir ? null : prep.seguidas && !tarde ? `Tomas: ${prep.tarde}.` : `Primera toma: ${tarde && prep.tardeT ? prep.tardeT : prep.tarde}.`,
+      prep.fosfato && !porElegir ? 'Tomá mucho líquido claro durante toda la preparación: el fosfato deshidrata. Si tenés mareos fuertes, vómitos o no orinás, consultá.' : null,
+      prepId === 'pico' ? 'Tomá los líquidos de a poco y variados (agua, caldo, bebida deportiva), no solo agua: así no se baja el sodio. Si tenés mareos fuertes, vómitos, confusión o no orinás, consultá.' : null,
+      os ? 'Vas a tener muchas deposiciones líquidas por la bolsa: usá una bolsa abierta (con descarga), vaciala seguido y tené bolsas de repuesto.' : 'Es normal tener muchas deposiciones: quedate cerca del baño, usá crema protectora y caminá entre vaso y vaso si te da náuseas.',
     ] });
+    if (!porElegir) pasos.push({ cuando: 'Cómo tomarla mejor', que: comoTomarla(prepId) });
     pasos.push({ cuando: `El ${fechaCorta(turno.fecha)} (día del estudio)`, que: [
-      prep.fosfato && !tarde ? 'No hay más tomas: ya tomaste las dos el día anterior. Seguí con líquidos claros.' : `Segunda toma: ${tarde && prep.mananaT ? prep.mananaT : prep.manana}.${tarde || prep.fosfato ? '' : ' Si tu turno es muy temprano, consultá si conviene tomarla de madrugada o toda la tarde anterior.'}`,
+      porElegir ? 'Si tu médico te indica una segunda toma, respetá el horario que figura en la confirmación.' : prep.seguidas && !tarde ? 'No hay más tomas: ya tomaste las dos el día anterior. Seguí con líquidos claros.' : `Segunda toma: ${tomaTarde(tarde && prep.mananaT ? prep.mananaT : prep.manana, turno.hora)}.${bisCon}${tarde || prep.seguidas ? '' : ' Si tu turno es muy temprano, consultá si conviene tomarla de madrugada o toda la tarde anterior.'}`,
+      ...(munon && !porElegir ? ['El recto que quedó cerrado no se limpia con lo que tomás por boca: hace falta lavarlo con enemas.', ...pasosEnema(turno.hora), 'Es normal que salga moco. Si no te los podés poner en tu casa, avisanos antes: vemos cómo ayudarte.'] : []),
+      os === 'definitiva' ? 'No te pongas enemas: en tu operación se sacó el recto.' : null,
+      os ? 'Traé una bolsa y una placa de repuesto: te la cambiamos después del estudio.' : null,
       'La preparación está bien cuando lo que sale es líquido claro, amarillento y sin restos (como té). Si sigue saliendo marrón o con restos, avisá en Admisión.',
-      'Hasta 2 horas antes podés tomar líquidos claros. En las 2 horas previas, nada por boca (ni agua, ni chicles, ni caramelos).',
+      `Hasta las ${hora(deMin(Math.max(0, aMin(turno.hora) - ayuno * 60)))} (${ayuno} horas antes) podés tomar líquidos claros. Después, nada por boca (ni agua, ni chicles, ni caramelos).`,
     ] });
   } else if (rsc) {
-    const pr = PREP_RSC[config.prepRsc] || PREP_RSC.enema2;
-    pasos.push({ cuando: `El ${fechaCorta(diaAntes)} (día anterior)`, que: ['Comidas livianas; cená temprano y sin verduras ni frutas.', 'Comprá en la farmacia el enema de fosfato de sodio (por ejemplo Fleet o Enemol).'] });
+    // Con recto cerrado, riñón enfermo, corazón o 65 años o más, el enema va sin fosfato
+    const sinFosfato = munon || f.renal || f.corazon || (edadP ?? 0) >= 65;
+    const pr = sinFosfato ? { nombre: 'Dos enemas de solución fisiológica', pasos: pasosEnema(turno.hora) } : PREP_RSC[config.prepRsc] || PREP_RSC.enema2;
+    pasos.push({ cuando: `El ${fechaCorta(diaAntes)} (día anterior)`, que: ['Comidas livianas; cená temprano y sin verduras ni frutas.', sinFosfato ? 'Comprá en la farmacia 2 soluciones fisiológicas de 250 ml y 2 equipos descartables para enema. No compres los enemas de fosfato (Fleet, Enemol).' : 'Comprá en la farmacia el enema de fosfato de sodio (por ejemplo Fleet o Enemol).'] });
     pasos.push({ cuando: `El ${fechaCorta(turno.fecha)} (día del estudio)`, que: [
       ...(sedacion
         ? [`Como el estudio es con sedación: ayuno de sólidos desde las ${hora(deMin(Math.max(0, aMin(turno.hora) - 8 * 60)))} y líquidos claros solo hasta las ${hora(deMin(Math.max(0, aMin(turno.hora) - 2 * 60)))}.`]
@@ -420,10 +488,13 @@ export function documentos({ paciente = {}, turno, datos = {}, config = {}, extr
   if (f.glp1) rec.push({ tono: 'aviso', titulo: 'Semaglutida, tirzepatida y otros GLP-1', texto: 'Estos medicamentos vacían el estómago más lento. La guía multisocietaria 2024 aconseja, en la mayoría de los casos, seguir con el tratamiento y hacer dieta solo líquida las 24 horas previas. Si ese día tenés náuseas, vómitos o hinchazón, avisá en Admisión: puede ser necesario reprogramar. Tu médico puede indicarte saltear la dosis semanal previa.' });
   if (f.insulina) rec.push({ tono: 'aviso', titulo: 'Insulina', texto: 'La noche anterior usá la mitad de la dosis de insulina lenta y la mañana del estudio no te apliques la rápida. Medí tu glucemia al levantarte y llevá caramelos por si baja: si tenés menos de 70 mg/dL, tomá un vaso de jugo azucarado (es líquido claro) y avisá. Confirmá la dosis con tu médico.' });
   if (f.antidiabeticos) rec.push({ tono: 'aviso', titulo: 'Pastillas para la diabetes', texto: 'La mañana del estudio no las tomes; retomalas cuando vuelvas a comer. Si tomás dapagliflozina, empagliflozina o similares (gliflozinas), en general se suspenden 3 días antes: consultalo con tu médico.' });
-  if (prep.fosfato && colon && (f.renal || f.corazon || (edadP ?? 0) >= 65)) rec.push({ tono: 'peligro', titulo: 'Fosfo-Dom en tu caso', texto: 'Por tu edad o por problemas de riñón o de corazón, el fosfato de sodio puede afectar los riñones. Antes de tomarlo, confirmá con tu médico: muchas veces se cambia por polietilenglicol.' });
-  if (prep.fosfato && colon) rec.push({ tono: 'aviso', titulo: 'Fosfato de sodio (Fosfo-Dom)', texto: 'Si tomás remedios para la presión (enalapril, losartán, diuréticos), antiinflamatorios o tenés diabetes, avisale al médico antes de tomarlo. Tomá mucho líquido claro y no repitas la dosis por tu cuenta.' });
+  if (colon && !porElegir && auto?.porque.length) rec.push({ tono: 'info', titulo: 'Por qué esta preparación', texto: `La elegimos para vos (${auto.porque.join(', ')}). Tu médico la revisa al confirmar el turno.` });
+  if (prep.fosfato && colon && !porElegir && motivosContra('fosfodom', datos, edadP).length) rec.push({ tono: 'peligro', titulo: 'Fosfo-Dom en tu caso', texto: 'Tu médico lo eligió conociendo tus antecedentes. Tomá todo el líquido indicado y, ante mareos, vómitos o si orinás poco, consultá enseguida.' });
+  if (prep.fosfato && colon && !porElegir) rec.push({ tono: 'aviso', titulo: 'Fosfato de sodio (Fosfo-Dom)', texto: 'Si tomás remedios para la presión (enalapril, losartán, diuréticos), antiinflamatorios o tenés diabetes, avisale al médico antes de tomarlo. Tomá mucho líquido claro y no repitas la dosis por tu cuenta.' });
   if (f.renal && colon) rec.push({ tono: 'aviso', titulo: 'Riñones', texto: 'Como tenés enfermedad renal, no uses preparaciones con fosfato de sodio. El polietilenglicol es la opción segura.' });
-  if (f.constipacion && colon) rec.push({ tono: 'aviso', titulo: 'Constipación', texto: 'Con constipación crónica conviene empezar la dieta baja en residuos 5 días antes y sumar la preparación reforzada que indique tu médico.' });
+  if (f.constipacion && colon) rec.push({ tono: 'aviso', titulo: 'Constipación', texto: `Con constipación crónica conviene empezar la dieta baja en residuos 5 días antes.${suma.bis ? ' Por eso tu preparación lleva además bisacodilo.' : ''}` });
+  if (f.eii && colon) rec.push({ tono: 'aviso', titulo: 'Crohn o colitis ulcerosa', texto: 'Si estás en un brote, con fiebre o sangrado, avisá antes de empezar la preparación.' });
+  if (os && colon) rec.push({ tono: 'aviso', titulo: 'Tu ostomía', texto: 'Traé el resumen de tu operación. Si la bolsa deja de juntar, tenés dolor fuerte, la panza hinchada o vómitos, no sigas con la preparación y andá a una guardia.' });
   if (f.apnea) rec.push({ tono: 'info', titulo: 'Apnea del sueño', texto: 'Si usás CPAP, llevalo. Avisale al anestesiólogo.' });
   if (f.marcapasos) rec.push({ tono: 'info', titulo: 'Marcapasos o cardiodesfibrilador', texto: 'Llevá la credencial del dispositivo y el último control.' });
   if (f.embarazo) rec.push({ tono: 'peligro', titulo: 'Embarazo', texto: 'Avisá a tu médico antes del estudio: puede cambiar la indicación o el momento.' });
@@ -483,12 +554,15 @@ export const RECETA_INFO = {
     tips: ['Pedí que un cardiólogo lo lea y lo informe por escrito: sin informe no sirve para la sedación.', 'Llevá tus estudios cardiológicos anteriores, si tenés.', 'Cargá la fecha del electrocardiograma en Metria cuando lo tengas.'] },
   anestesia: { tipo: 'Anestesiología', donde: 'Consultorio de anestesiología', color: '#0e7490',
     tips: ['Llevá esta orden, tus análisis y el electrocardiograma con su informe.', 'Llevá la lista de los medicamentos que tomás, con las dosis.', 'Pedí el apto por escrito y cargá la fecha en Metria.'] },
+  preparacion: { tipo: 'Medicamento', donde: 'Farmacia', color: '#c2410c',
+    tips: ['Comprala con varios días de anticipación.', 'Tomala solo el día y a la hora que dice tu preparación, no la del prospecto.', 'No la cambies por otro laxante sin preguntar: se eligió según tus antecedentes.'] },
 };
+export const PIE_RECETA = 'Receta generada por Metria con la firma autorizada del médico actuante. Para la compra, la farmacia o tu cobertura pueden pedir la receta que el médico hace en su recetario: consultá en el consultorio.';
 /** Qué requisito es una orden (por su id o, en los envíos guardados, por su título). */
 export function idDeOrden(o) {
   if (RECETA_INFO[o?.id]) return o.id;
   const t = String(o?.titulo || '');
-  return /laborat|sangre/i.test(t) ? 'analitica' : /electro|ECG/i.test(t) ? 'ecg' : /aneste/i.test(t) ? 'anestesia' : null;
+  return /laborat|sangre/i.test(t) ? 'analitica' : /electro|ECG/i.test(t) ? 'ecg' : /aneste/i.test(t) ? 'anestesia' : /preparaci/i.test(t) ? 'preparacion' : null;
 }
 
 /* ---------- Evento de calendario (.ics) ---------- */

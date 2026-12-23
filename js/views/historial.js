@@ -27,7 +27,7 @@ const VERBO = {
   plan: 'indicó un plan',
   'verifico-identidad': 'verificó la identidad',
   'quito-verificacion': 'quitó la verificación de identidad',
-  'turno-endoscopia': 'pidió un turno de endoscopia', 'vio-orden-medica': 'abrió la orden médica del paciente',
+  'turno-endoscopia': 'pidió un turno de endoscopia', 'entrego-receta': 'entregó la receta de la preparación', 'descargo-receta': 'descargó la receta de la preparación', 'vio-receta': 'abrió la receta de la preparación', 'vio-orden-medica': 'abrió la orden médica del paciente',
   'orden-prequirurgico': 'emitió órdenes del prequirúrgico',
   'informe-endoscopia': 'cargó el informe de endoscopia',
   'lectura-ia-consentimiento': 'aceptó la lectura informativa con IA (decisión del paciente; el médico no interviene)',

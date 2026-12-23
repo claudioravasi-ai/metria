@@ -233,7 +233,7 @@ export async function construirSemilla(ahora) {
   arbol.endoConfig = {
     medico: { nombre: 'Dra. Ana Demo', matricula: 'MN 000000', especialidad: 'Gastroenterología y endoscopia digestiva', firma: firmaDemo() },
     lugar: { nombre: 'Servicio de Endoscopia (demo)', direccion: 'Av. Ejemplo 1234, 2.º piso' },
-    preparacion: 'peg4', validez: { analitica: 90, ecg: 180, anestesia: 90 }, minutos: 30, autorizaOrdenes: true,
+    preparacion: 'fosfodom', recetario: { osef: 'https://example.com' }, validez: { analitica: 90, ecg: 180, anestesia: 90 }, minutos: 30, autorizaOrdenes: true,
   };
   arbol.agendaEndo = {};
   const dias = [];

@@ -16,15 +16,17 @@ import { backend, auditar, aBase64, deBase64 } from './servicio.js';
 import * as E from '../engine/endoscopia.js';
 import { sha256hex } from '../core/cripto.js';
 
+import { OSTOMIAS } from '../engine/recetas.js';
+
 const B = () => backend();
 const limpiar = (s, n = 120) => String(s ?? '').trim().replace(/\s+/g, ' ').slice(0, n);
 
 export const CONFIG_DEFECTO = {
   medico: { nombre: '', matricula: '', especialidad: 'Gastroenterología y endoscopia digestiva', firma: null },
   lugar: { nombre: 'Servicio de Endoscopia Digestiva', direccion: '' },
-  preparacion: 'peg4', prepRsc: 'enema2', rscSedacion: false, extra: {}, validez: { ...E.VALIDEZ_DEFECTO }, minutos: 30,
+  preparacion: 'fosfodom', recetario: { osef: '' }, prepRsc: 'enema2', rscSedacion: false, extra: {}, validez: { ...E.VALIDEZ_DEFECTO }, minutos: 30,
 };
-export const configCompleta = (c) => ({ ...CONFIG_DEFECTO, ...(c || {}), medico: { ...CONFIG_DEFECTO.medico, ...(c?.medico || {}) }, lugar: { ...CONFIG_DEFECTO.lugar, ...(c?.lugar || {}) }, validez: { ...E.VALIDEZ_DEFECTO, ...(c?.validez || {}) } });
+export const configCompleta = (c) => ({ ...CONFIG_DEFECTO, ...(c || {}), medico: { ...CONFIG_DEFECTO.medico, ...(c?.medico || {}) }, lugar: { ...CONFIG_DEFECTO.lugar, ...(c?.lugar || {}) }, recetario: { ...CONFIG_DEFECTO.recetario, ...(c?.recetario || {}) }, validez: { ...E.VALIDEZ_DEFECTO, ...(c?.validez || {}) } });
 
 /* ---------- Paciente ---------- */
 export async function guardarEndoPaciente(uid, { datos, pre }) {
@@ -43,7 +45,7 @@ function limpiarDatos(d) {
     motivo: E.MOTIVOS.some(([k]) => k === d.motivo) ? d.motivo : 'otro', motivoTexto: limpiar(d.motivoTexto, 300),
     derivante: limpiar(d.derivante, 80), peso: +d.peso || null, talla: +d.talla || null,
     alergias: limpiar(d.alergias, 200), medicacion: limpiar(d.medicacion, 300),
-    antecedentes: ant,
+    antecedentes: ant, ...(ant.ostomia ? { ostomia: OSTOMIAS[d.ostomia] ? d.ostomia : 'nose' } : {}),
   };
 }
 function limpiarPre(p) {
@@ -97,6 +99,7 @@ export async function firmarConsentimiento(pac, id, t, quien, datos) {
 }
 export const dniDe = (pac) => B().leer(`pacientes/${pac}/perfil/dni`).then((d) => String(d || '').replace(/\D/g, '')).catch(() => '');
 
+const edadDe = (iso) => (iso ? Math.floor((Date.now() - new Date(`${iso}T12:00:00`)) / 31557600000) : null);
 export async function reservar(uid, perfil, { tipo, fecha, libre, datos, pre, firma, metodoFirma, aclaracion, config, textoConsentimiento = [], reemplaza, enEspera }) {
   const id = B().nuevaClave();
   const codigo = E.nuevoCodigo();
@@ -112,8 +115,8 @@ export async function reservar(uid, perfil, { tipo, fecha, libre, datos, pre, fi
     codigo, tipo, fecha, hora: libre.hora, cupos: libre.cupos, estado: 'pedido', reprogramaciones: 0,
     // Si viene de la lista de espera para adelantar, el turno anterior se cancela recién cuando el médico confirma este
     ...(reemplaza?.id && E.turnoActivo(reemplaza.t) ? { reemplaza: reemplaza.id } : {}),
-    paciente: { n: `${perfil.apellido}, ${perfil.nombre}`, d3: String(perfil.dni || '').slice(-3) },
-    datos: limpiarDatos(datos), pre: limpiarPre(pre), alertas: E.alertasMedico(datos, { tipo, config, edad: perfil.fechaNac ? Math.floor((Date.now() - new Date(`${perfil.fechaNac}T12:00:00`)) / 31557600000) : null }),
+    paciente: { n: `${perfil.apellido}, ${perfil.nombre}`, d3: String(perfil.dni || '').slice(-3), ...(perfil.fechaNac ? { edad: edadDe(perfil.fechaNac) } : {}) },
+    datos: limpiarDatos(datos), pre: limpiarPre(pre), alertas: E.alertasMedico(datos, { tipo, config, edad: edadDe(perfil.fechaNac) }),
     consentimiento,
     medico: limpiar(config?.medico?.nombre, 80) || null,
     creado: ahora, historial: { [B().nuevaClave()]: { cuando: ahora, que: 'Turno pedido: falta que el médico lo confirme', por: 'paciente' } },
