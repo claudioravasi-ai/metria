@@ -11,7 +11,7 @@
 
 export const CONFIG = {
   app: 'Metria',
-  version: '1.15.0',
+  version: '1.15.1',
   unidad: 'Unidad de Endoscopía Digestiva', hospital: 'Hospital Regional Ushuaia', // encabezado de la copia de datos del paciente
   consultorio: 'Consultorio médico',     // nombre que ven los pacientes
   responsable: 'Responsable de la base: Dr. Claudio A. Ravasi',

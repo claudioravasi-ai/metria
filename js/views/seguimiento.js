@@ -67,6 +67,7 @@ function vistaBuscar(ctx) {
     if (!pac) { msg.textContent = 'No hay ningún paciente registrado con ese DNI. El paciente tiene que crear su cuenta con su correo (le llega un código de ingreso).'; return; }
     const esperando = Object.entries(segDe(ctx, pac).estudios || {}).filter(([, e]) => e.estado === 'esperando-ap').sort((a, b) => b[1].fecha.localeCompare(a[1].fecha))[0];
     M.pac = pac;
+    inp.blur(); // con el cursor en el casillero la pantalla espera y quedaba en «Buscando…»
     ctx.render();
     if (esperando) setTimeout(() => abrirConciliacion(ctx, pac, esperando[0]), 50);
   };
@@ -138,6 +139,7 @@ function fichaSeguimiento(ctx, pac) {
   const deLumen = endoscopias(ctx.lumen?.[pac], null);
   const union = C.propuestaUnion(s.controles);
   const ant = { ...(s.antecedentes || {}) };
+  const cirugia = h('div', { hidden: !ant.cirugiaCCR, style: 'margin:12px 0' }, h('div.inf-grid', entrada('Fecha de la cirugía', ant.cirugiaFecha, (v) => { ant.cirugiaFecha = v; }, { type: 'date', max: hoy() })));
   const historial = Object.values(s.historial || {}).sort((a, b) => (b.cuando || 0) - (a.cuando || 0)).slice(0, 12);
   return h('div.seg-ficha',
     h('div.botones', h('button.btn.btn--suave', { type: 'button', onclick: () => { M.pac = null; ctx.render(); } }, icono('flechaIzq', { tam: 15 }), 'Volver a la bandeja'),
@@ -160,16 +162,22 @@ function fichaSeguimiento(ctx, pac) {
           h('button.btn.btn--suave', { type: 'button', onclick: () => abrirEstudio(ctx, pac, { id: eid, estudio: e }) }, icono('editar', { tam: 15 }), 'Corregir hallazgos')))))
         : vacio('endoscopio', 'Sin estudios', 'El informe se hace en LUMEN. Cuando el estudio se suma con el QR, aparece acá con su próximo control.')),
     estudios.length ? tarjeta('Antecedentes que cambian los intervalos', { icono: 'usuarios', seccion: 'seguimiento' },
-      h('div.inf-checks', ...C.ANTECEDENTES_SEG.map(([k, t]) => casilla(t, ant[k], (v) => { ant[k] = v; }))),
-      h('div.botones', h('button.btn.btn--suave', { type: 'button', onclick: async () => {
-        await S.guardarAntecedentes(pac, ant);
-        // Recalcula el último estudio de cada tipo con los antecedentes nuevos
-        const ultimos = {};
-        for (const [eid, e] of estudios) for (const t of (e.tipo === 'doble' ? ['veda', 'vcc'] : [e.tipo])) ultimos[t] ||= [eid, e];
-        for (const [eid, e] of new Map(Object.values(ultimos).map((x) => [x[0], x[1]]))) {
-          await S.guardarEstudio(pac, { id: eid, estudio: e, antecedentes: ant, nac: fila.nac, seguimientoActual: segDe(ctx, pac), que: 'Antecedentes actualizados: controles recalculados' });
-        }
-        toast('Antecedentes guardados y controles recalculados', 'ok');
+      h('div.inf-checks', ...C.ANTECEDENTES_SEG.map(([k, t]) => casilla(t, ant[k], (v) => { ant[k] = v; if (k === 'cirugiaCCR') cirugia.hidden = !v; }))),
+      cirugia,
+      h('div.botones', h('button.btn.btn--suave', { type: 'button', onclick: async (ev) => {
+        if (ant.cirugiaCCR && !(/^\d{4}-\d{2}-\d{2}$/.test(ant.cirugiaFecha || '') && ant.cirugiaFecha <= hoy())) { toast('Poné la fecha de la cirugía: de ahí salen los controles', 'aviso'); cirugia.querySelector('input').focus(); return; }
+        // Un solo guardado por vez: dos toques seguidos repetían el control. Sin foco en un casillero, la ficha se actualiza sola
+        const boton = ev.currentTarget; boton.focus(); boton.disabled = true;
+        try {
+          await S.guardarAntecedentes(pac, ant);
+          // Recalcula el último estudio de cada tipo con los antecedentes nuevos
+          const ultimos = {};
+          for (const [eid, e] of estudios) for (const t of (e.tipo === 'doble' ? ['veda', 'vcc'] : [e.tipo])) ultimos[t] ||= [eid, e];
+          for (const [eid, e] of new Map(Object.values(ultimos).map((x) => [x[0], x[1]]))) {
+            await S.guardarEstudio(pac, { id: eid, estudio: e, antecedentes: ant, nac: fila.nac, seguimientoActual: segDe(ctx, pac), que: 'Antecedentes actualizados: controles recalculados' });
+          }
+          toast('Antecedentes guardados y controles recalculados', 'ok');
+        } catch (er) { console.error(er); toast('No se pudo guardar. Probá de nuevo.', 'error'); boton.disabled = false; }
       } }, icono('ok', { tam: 15 }), 'Guardar y recalcular'))) : null,
     historial.length ? tarjeta('Historial', { icono: 'reloj', seccion: 'seguimiento' },
       h('ol.linea-estado', ...historial.map((x) => h('li', h('time', fechaHora(x.cuando)), h('span', x.que, ...(x.despues || []).map((d) => h('small', ` · ${C.NOMBRE_ESTUDIO[d.tipo]}: ${fecha(d.fecha)}${(x.antes || []).find((a) => a.parte === d.parte && a.fecha !== d.fecha) ? ` (antes ${fecha(x.antes.find((a) => a.parte === d.parte).fecha)})` : ''}`))))))) : null);
@@ -326,7 +334,7 @@ function filaHallazgo(e, hid, n, { organos, pintar, recalcular }) {
   const extras = [];
   if (hz.tipo === 'barrett') extras.push(entrada('Praga C', hz.pragaC, set('pragaC'), { type: 'number', maxlength: 2 }, { sufijo: 'cm' }), entrada('Praga M', hz.pragaM, set('pragaM'), { type: 'number', maxlength: 2 }, { sufijo: 'cm' }));
   if (hz.tipo === 'esofagitis') extras.push(sel('Los Ángeles', [['A', 'A'], ['B', 'B'], ['C', 'C'], ['D', 'D']], hz.losAngeles || 'A', set('losAngeles')));
-  if (hz.tipo === 'atrofia') extras.push(sel('Extensión', [['antro', 'Limitada al antro'], ['extensa', 'Extensa (antro y cuerpo)']], hz.extension || 'antro', set('extension')));
+  if (hz.tipo === 'atrofia') extras.push(sel('Extensión', [['antro', 'Limitada al antro'], ['extensa', 'Extensa (antro y cuerpo; Kimura C3 o más)']], hz.extension || 'antro', set('extension')));
   const conTamano = ['polipo', 'polipo-gastrico', 'ulcera', 'sospechosa'].includes(hz.tipo);
   return h('article.seg-hz',
     h('header', h('strong', `${n + 1}. ${C.ORGANOS[hz.organo].nombre}`), hz.frasco ? chip(`Frasco ${hz.frasco}`, 'info', 'matraz') : null,
@@ -339,6 +347,7 @@ function filaHallazgo(e, hid, n, { organos, pintar, recalcular }) {
       conTamano ? entrada('Tamaño (el mayor)', hz.tamano, set('tamano'), { type: 'number', maxlength: 3 }, { sufijo: 'mm' }) : null,
       ['polipo', 'polipo-gastrico', 'sospechosa'].includes(hz.tipo) ? sel('Paris', [['', '—'], ...C.PARIS.map((p) => [p, p])], hz.paris || '', set('paris')) : null,
       hz.tipo !== 'esofagitis' ? sel('Técnica', C.TECNICAS, hz.tecnica || 'ninguna', set('tecnica', true)) : null,
+      C.pideReseccion(hz) ? sel('Resección', C.RESECCION, hz.reseccion || 'completa', set('reseccion')) : null,
       C.llevaFrasco(hz) ? entrada('Frasco n°', hz.frasco, (v) => { hz.frasco = v; }, { maxlength: 6, placeholder: 'auto' }) : null,
       ...extras,
       T.dx.length ? sel('Diagnóstico presuntivo', [['', 'Elegir…'], ...T.dx.map((d) => [d, C.DX[d]])], hz.presuntivo || '', set('presuntivo'), { class: 'seg-presuntivo' }) : null));

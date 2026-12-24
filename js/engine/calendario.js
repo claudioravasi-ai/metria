@@ -70,6 +70,9 @@ export const DX = {
 };
 
 export const TECNICAS = [['ninguna', 'Sin resección'], ['biopsia', 'Biopsia con pinza'], ['pinza', 'Polipectomía con pinza'], ['asa-fria', 'Asa fría'], ['asa-caliente', 'Asa caliente'], ['mucosectomia', 'Mucosectomía (en bloque)'], ['fragmentos', 'En fragmentos (piecemeal)'], ['dse', 'Disección submucosa']];
+/** ¿Salió entero? Solo se pregunta en los pólipos de colon y recto que se resecaron. */
+export const RESECCION = [['completa', 'Completa'], ['incompleta', 'Incompleta o dudosa']];
+export const pideReseccion = (hz) => hz.tipo === 'polipo' && !['ninguna', 'biopsia', undefined, null, ''].includes(hz.tecnica);
 export const PARIS = ['0-Ip', '0-Is', '0-Isp', '0-IIa', '0-IIb', '0-IIc', '0-III', 'LST'];
 
 /** Antecedentes del paciente que cambian intervalos. */
@@ -77,9 +80,17 @@ export const ANTECEDENTES_SEG = [
   ['familiarCCR', 'Familiar de 1.er grado con cáncer colorrectal'],
   ['familiarGastrico', 'Familiar de 1.er grado con cáncer gástrico'],
   ['hpPersistente', 'H. pylori persistente (falla de erradicación)'],
-  ['sindromeHereditario', 'Lynch, poliposis u otro síndrome hereditario (seguimiento especial)'],
-  ['eii', 'Enfermedad inflamatoria intestinal (seguimiento especial)'],
+  ['lynch', 'Síndrome de Lynch'],
+  ['poliposis', 'Poliposis (familiar o MUTYH)'],
+  ['sindromeHereditario', 'Otro síndrome hereditario de colon, o sin detallar'],
+  ['eii', 'Colitis ulcerosa o Crohn del colon'],
+  ['cirugiaCCR', 'Operado por cáncer de colon o recto'],
 ];
+/** Lo que se guarda: las casillas y, si lo operaron por cáncer, la fecha de la cirugía. */
+export const limpiarAntecedentes = (a = {}) => ({
+  ...Object.fromEntries(ANTECEDENTES_SEG.map(([k]) => [k, !!a[k]])),
+  ...(a.cirugiaCCR && /^\d{4}-\d{2}-\d{2}$/.test(a.cirugiaFecha || '') ? { cirugiaFecha: a.cirugiaFecha } : {}),
+});
 
 export const ESTADOS_CONTROL = {
   inmediato: { nombre: 'Conducta inmediata', tono: 'peligro' },
@@ -122,6 +133,11 @@ export function informeDesdeHallazgos(estudio, antecedentes = {}) {
   baja.preparacion = cal.preparacion === 'inadecuada' ? 'inadecuada' : 'adecuada';
   baja.incompleta = !!cal.incompleta;
   baja.familiarCCR = !!antecedentes.familiarCCR;
+  baja.lynch = !!antecedentes.lynch;
+  baja.poliposis = !!antecedentes.poliposis;
+  baja.hereditarioOtro = !!antecedentes.sindromeHereditario;
+  baja.eii = !!antecedentes.eii;
+  if (antecedentes.cirugiaCCR) baja.cirugia = antecedentes.cirugiaFecha && estudio.fecha ? mesesEntre(antecedentes.cirugiaFecha, estudio.fecha) : null;
   alta.familiarGastrico = !!antecedentes.familiarGastrico;
   alta.hpPersistente = !!antecedentes.hpPersistente;
   let adenomas = 0, serrados = 0, tamMax = 0, hiperplasicos = false;
@@ -169,6 +185,11 @@ export function informeDesdeHallazgos(estudio, antecedentes = {}) {
         break;
       }
       case 'polipo':
+        // Un hiperplásico de menos de 10 mm o algo no neoplásico puede quedar sin sacar
+        if (!((dx === 'hiperplasico' && tam < 10) || dx === 'no-neoplasico')) {
+          if (!pideReseccion(hz)) baja.sinResecar = true;
+          else if (hz.reseccion === 'incompleta') baja.resecIncompleta = true;
+        }
         if (dx === 'adenoma-bajo' || dx === 'adenoma-alto') {
           adenomas += cant; tamMax = Math.max(tamMax, tam);
           if (dx === 'adenoma-alto') baja.displasiaAlta = true;
@@ -207,12 +228,6 @@ export function evaluarEstudio(estudio, { antecedentes = {}, nac = null } = {}) 
   const informe = informeDesdeHallazgos(estudio, antecedentes);
   const edad = edadEn(nac, estudio.fecha);
   const res = evaluarVigilancia(estudio.tipo, informe, { edad, fechaEstudio: estudio.fecha });
-  // Síndromes hereditarios y EII tienen protocolos propios: la app avisa y no los reemplaza
-  if (antecedentes.sindromeHereditario || antecedentes.eii) {
-    for (const p of res.partes.filter((x) => x.id !== 'alta')) {
-      p.items.unshift({ riesgo: 'alto', meses: null, texto: 'Síndrome hereditario o enfermedad inflamatoria intestinal: el intervalo sigue el protocolo específico de esa condición (definirlo manualmente).', guia: 'Protocolo específico', manual: true });
-    }
-  }
   const pendienteAP = informe.biopsias && !informe.histoCargada;
   return { informe, resultado: res, pendienteAP, edad };
 }

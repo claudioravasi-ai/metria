@@ -11,7 +11,7 @@ import { fecha, hoyISO } from '../core/ui.js';
 import { exportarMisDatos, backend } from '../data/servicio.js';
 import { tratamientosDe, textoControl, TIPOS_LUMEN } from '../data/lumen.js';
 import { edad as calcEdad, ACTIVIDAD } from '../engine/anthro.js';
-import { conLumen, VIGENTES, fechaControl } from '../engine/calendario.js';
+import { conLumen, VIGENTES, fechaControl, ANTECEDENTES_SEG } from '../engine/calendario.js';
 import { ESTUDIOS, ESTADOS, ANTECEDENTES, estadoVisible, textoMotivos, fechaLarga, hora } from '../engine/endoscopia.js';
 import { RP, OSTOMIAS, renglonesRp, estadoReceta, ESTADOS_RECETA } from '../engine/recetas.js';
 import { preguntasPara } from '../engine/riesgo.js';
@@ -106,6 +106,7 @@ export function armarCopia(x, { quien, acciones, logo = null, ahora = Date.now()
   const ctl = vals(seg.controles).filter((c) => VIGENTES.includes(c.estado) && fechaControl(c)).sort((a, b) => fechaControl(a).localeCompare(fechaControl(b)));
   const estudio = (t) => TIPOS_LUMEN[t] || ESTUDIOS[t]?.corto || 'Endoscopía';
   seccion('Tus endoscopías y próximos controles', [
+    ['Antecedentes que cambian tus controles', ANTECEDENTES_SEG.filter(([k]) => seg.antecedentes?.[k]).map(([k, t]) => (k === 'cirugiaCCR' && seg.antecedentes.cirugiaFecha ? `${t} (cirugía del ${fecha(seg.antecedentes.cirugiaFecha)})` : t)).join(' · ')],
     ...ctl.map((c) => ['Próximo control', `${estudio(c.tipo)}: ${fecha(fechaControl(c))}${c.estado === 'provisorio' ? ' (puede cambiar con la anatomía patológica)' : ''}`, true]),
     ...vals(x.endoscopias).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))).map((e) => [`${estudio(e.tipo)} del ${fecha(e.fecha)}`, `El informe se abre con el QR en LUMEN.${textoControl(e) ? ` Control informado: ${textoControl(e)}.` : ''}`]),
     ...vals(seg.estudios).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))).map((e) => [`${estudio(e.tipo)} del ${fecha(e.fecha)}`, [e.indicacion && `Indicación: ${e.indicacion}.`, e.texto || 'Estudio cargado por tu médico.'].filter(Boolean).join(' ')]),

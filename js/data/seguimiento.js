@@ -60,6 +60,7 @@ function limpiarHallazgo(hz) {
     presuntivo: C.DX[hz.presuntivo] ? hz.presuntivo : null,
     nota: limpiar(hz.nota, 200) || null,
   };
+  if (C.pideReseccion(out)) out.reseccion = hz.reseccion === 'incompleta' ? 'incompleta' : 'completa';
   if (out.tipo === 'barrett') { out.pragaC = Math.max(0, +hz.pragaC || 0); out.pragaM = Math.max(0, +hz.pragaM || 0); }
   if (out.tipo === 'esofagitis') out.losAngeles = ['A', 'B', 'C', 'D'].includes(hz.losAngeles) ? hz.losAngeles : 'A';
   if (out.tipo === 'atrofia') out.extension = hz.extension === 'extensa' ? 'extensa' : 'antro';
@@ -144,7 +145,7 @@ export async function guardarEstudio(pac, { id = null, estudio, antecedentes = {
     c[`${base(pac)}/controles/${cid}`] = nuevos[cid];
   }
   c[`${base(pac)}/estudios/${eid}`] = { ...e, actualizado: B().TS, por: quien(), creado: estudios[eid]?.creado || B().TS };
-  c[`${base(pac)}/antecedentes`] = Object.fromEntries(C.ANTECEDENTES_SEG.map(([k]) => [k, !!antecedentes[k]]));
+  c[`${base(pac)}/antecedentes`] = C.limpiarAntecedentes(antecedentes);
   const proximos = Object.values(nuevos).filter((k) => k.orden === 0);
   c[`${base(pac)}/historial/${B().nuevaClave()}`] = {
     cuando: B().TS, por: quien(), estudio: eid,
@@ -191,7 +192,7 @@ export async function unirControles(pac, ids, fecha, controles = {}) {
 /** El control pasa a «con turno» cuando se le da turno desde la agenda. */
 export const marcarConTurno = (pac, cid, turno) => B().actualizar('', { [`${base(pac)}/controles/${cid}/estado`]: 'turno', [`${base(pac)}/controles/${cid}/turno`]: turno || null });
 
-export const guardarAntecedentes = (pac, ant) => B().escribir(`${base(pac)}/antecedentes`, Object.fromEntries(C.ANTECEDENTES_SEG.map(([k]) => [k, !!ant[k]])));
+export const guardarAntecedentes = (pac, ant) => B().escribir(`${base(pac)}/antecedentes`, C.limpiarAntecedentes(ant));
 
 /** Aviso de 30 días: queda marcado para no repetirlo (lo hace el servidor; en la demo, la app al abrir). */
 export const marcarAvisado = (pac, cid) => B().escribir(`${base(pac)}/controles/${cid}/avisado`, B().TS);

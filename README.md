@@ -30,7 +30,7 @@ Producción: ver [INSTALAR.md](INSTALAR.md).
 | `risk.js` | **PREVENT** (AHA) 10 y 30 años: ECV total, aterosclerótica e insuficiencia cardíaca; Framingham 2008; categoría clínica; potenciadores; objetivo de LDL; presión AHA/ACC 2025; síndrome metabólico; FINDRISC; "¿y si…?" | Khan, Circulation 2024; guías AHA/ACC HTA 2025 y dislipemias 2026 |
 | `obesity.js` | Edmonton (EOSS) y obesidad clínica/preclínica | Comisión Lancet Diabetes Endocrinol 2025 |
 | `glp1.js` | Solo muestra planes ya indicados por un médico: calendario de dosis, olvidos y alarmas. No evalúa candidatos ni sugiere fármacos | Prospectos |
-| `vigilancia.js` · `calendario.js` | Próximo control de VEDA / VCC: el que informa LUMEN (desde 1.11.0) y, en los estudios cargados antes, el intervalo por hallazgo (provisorio con el presuntivo, definitivo con la anatomía patológica de cada frasco), proyección a 10 años y avisos 30 días antes | ESGE 2020 (pospolipectomía), ESGE Barrett 2023, MAPS III 2025, ACG 2022 |
+| `vigilancia.js` · `calendario.js` | Próximo control de VEDA / VCC: el que informa LUMEN (desde 1.11.0) y, en los estudios cargados antes, el intervalo por hallazgo (provisorio con el presuntivo, definitivo con la anatomía patológica de cada frasco), proyección a 10 años y avisos 30 días antes | ESGE 2020 (pospolipectomía), USMSTF 2020, ESGE 2019 (Lynch y poliposis), USMSTF 2016 y ESGE/ESDO 2019 (cáncer operado), ECCO 2017, ESGE Barrett 2023, MAPS III 2025, ACG 2022. Mismos plazos que LUMEN 0.3.25; se prueban con `jsc -m pruebas/vigilancia-test.js` |
 
 Las pruebas (`pruebas/motor-test.js`) verifican PREVENT contra el paquete de referencia `preventr`
 y Framingham contra los ejemplos del artículo original.
