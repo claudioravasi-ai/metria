@@ -1347,7 +1347,7 @@ article.req { display: grid; gap: 12px; align-content: start; padding: 18px; bor
 .linea-tiempo { list-style: none; margin: 0; padding: 0 0 0 22px; display: grid; gap: 14px; border-left: 3px solid color-mix(in srgb, var(--c1) 35%, var(--line)); }
 .linea-tiempo > li { position: relative; }
 .linea-tiempo > li::before { content: ''; position: absolute; left: -31px; top: 3px; width: 15px; height: 15px; border-radius: 50%; background: linear-gradient(135deg, var(--c1), var(--c2)); box-shadow: 0 0 0 4px var(--surface); }
-.linea-tiempo > li > strong { text-transform: capitalize; }
+.linea-tiempo > li > strong::first-letter { text-transform: uppercase; }
 .linea-tiempo ul { margin: 6px 0 0; padding-left: 18px; color: var(--text-2); display: grid; gap: 4px; }
 .recos { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 10px; }
 .reco { padding: 14px; border-radius: 16px; border-left: 4px solid; }
@@ -1427,7 +1427,7 @@ article.req { display: grid; gap: 12px; align-content: start; padding: 18px; bor
 @media (prefers-reduced-motion: reduce) { .confeti, .ticket { animation: none; } .confeti { display: none; } }
 .turno-bloque { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
 .linea-estado { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13.5px; }
-.linea-estado li { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; } @media (max-width: 400px) { .linea-estado li { grid-template-columns: 1fr; gap: 0; } } .linea-estado time { color: var(--text-3); }
+.linea-estado li { display: grid; grid-template-columns: 158px minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; } @media (max-width: 400px) { .linea-estado li { grid-template-columns: 1fr; gap: 0; } } .linea-estado time { color: var(--text-3); }
 .turnos-pasados { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .turnos-pasados li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .correo-demo { display: grid; gap: 12px; } .correo-demo section h4 { font-size: 14px; } .correo-demo ul { margin: 4px 0 0; padding-left: 18px; font-size: 13.5px; color: var(--text-2); }
@@ -1946,3 +1946,20 @@ article.req { color: var(--text); } .req-estado:empty, .req-detalle:empty { disp
 .tipos--chicos { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; } .tipos--chicos .tipo { padding: 14px; align-content: start; } .tipos--chicos .tipo strong { font-size: 21px; } .tipos--chicos .tipo span { font-size: 13px; line-height: 1.35; }
 .endo-elegido { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; } .endo-elegido strong { font: 800 26px var(--fn); color: var(--text); } .endo-elegido span { color: var(--text-2); }
 .orden-req .orden-lista { margin: 0; } .orden-req .btn { justify-content: center; }
+
+/* 1.13.1 · Movimientos del turno: solapa con línea de tiempo por día */
+.movs summary { min-height: 56px; } .movs summary > span { min-width: 0; } .movs summary small { display: block; margin-top: 2px; font-size: 13px; font-weight: 500; color: var(--text-2); overflow-wrap: anywhere; } .movs summary .ico { flex: none; }
+.movs summary:focus-visible { outline: 3px solid color-mix(in srgb, var(--c1) 60%, transparent); border-radius: var(--r-sm); }
+.movs-dia + .movs-dia { margin-top: 16px; } .movs-dia h4 { margin: 0 0 8px; font-size: 13.5px; color: var(--text); }
+.movs-dia ol { list-style: none; margin: 0; padding: 0; }
+.movs-dia li { position: relative; display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 26px; padding-bottom: 14px; font-size: 14.5px; line-height: 1.4; } .movs-dia li:last-child { padding-bottom: 0; }
+.movs-dia li::before { content: ''; position: absolute; left: 54px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--c1); }
+.movs-dia li:not(:last-child)::after { content: ''; position: absolute; left: 58px; top: 19px; bottom: -1px; width: 2px; background: var(--line); }
+.movs-dia time { color: var(--text-2); font-variant-numeric: tabular-nums; } .movs-dia li > span { color: var(--text); overflow-wrap: anywhere; }
+
+/* 1.14.0 · El pase: nada se corta ni se sale de su recuadro */
+.tk-dato small { letter-spacing: .06em; overflow-wrap: anywhere; } .tk-dato--ancho strong { white-space: normal; overflow: visible; line-height: 1.25; overflow-wrap: anywhere; }
+.ticket--chico .tk-codigo { font-size: 15px; letter-spacing: .02em; white-space: nowrap; } .ticket--chico .tk-talon { padding: 20px 8px; }
+.ticket-acc-nota { flex-basis: 100%; margin: 0; text-align: center; }
+.hp-caja { margin: 12px 0; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--line); } .hp-caja small { display: block; margin-top: 2px; font-size: 13px; color: var(--text-2); } .hp-ojo { display: grid; gap: 8px; margin-top: 10px; } .hp-ojo[hidden] { display: none; }
+@media (max-width: 380px) { .tk-ruta { gap: 8px; } .tk-ruta strong { font-size: 24px; } }

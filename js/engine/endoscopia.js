@@ -108,7 +108,6 @@ export const PREPARACIONES = {
     manana: 'no hace falta otra toma: ya tomaste las dos el día anterior. Seguí con líquidos claros',
     tardeT: 'a las 21 h, un frasco de 45 ml disuelto en un vaso de agua (250 ml) y después 1 litro de agua o líquidos claros',
     mananaT: 'a las 8 h, el segundo frasco de 45 ml disuelto en un vaso de agua y después 1 litro de agua o líquidos claros',
-    dieta: 'El día anterior no comas frutas, verduras ni lácteos.',
   },
 };
 
@@ -162,6 +161,8 @@ export const aMin = (hhmm) => { const [a, b] = String(hhmm).replace(':', '').mat
 export const deMin = (m) => `${pad(Math.floor(m / 60))}${pad(m % 60)}`;
 export const hora = (clave) => `${String(clave).slice(0, 2)}:${String(clave).slice(2, 4)}`;
 export const fechaLarga = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+/** «viernes 15 de enero», para leer dentro de una frase. */
+export const fechaDia = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', '');
 export const fechaCorta = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('es-AR', { weekday: 'short', day: '2-digit', month: 'short' });
 
 /* ---------- Prequirúrgico ---------- */
@@ -434,8 +435,43 @@ export function alertasMedico(datos = {}, { tipo, config = {}, edad } = {}) {
   return out;
 }
 
+/* ---------- Movimientos del turno, como los lee el paciente ---------- */
+const INTERNO = /^(Preparación elegida|Receta \S+ preparada|Receta \S+: el médico ya la transcribió|Motivo confirmado|El paciente abrió la receta)/;
+const PARA_PACIENTE = [
+  [/^Turno pedido.*/, 'Pediste el turno'],
+  [/^Orden médica subida/, 'Subiste la orden médica'],
+  [/^Turno confirmado por el médico/, 'Tu médico confirmó el turno'],
+  [/^Receta (\S+) (de OSEF )?(emitida|entregada).*/, 'Receta de la preparación lista ($1)'],
+  [/^Consentimiento firmado por el médico.*/, 'Tu médico firmó el consentimiento'],
+  [/^Aviso por correo al paciente: /, 'Te mandamos un correo: '],
+  [/^El paciente avisó que ya compró.*/, 'Avisaste que ya compraste la preparación'],
+  [/^En condiciones: el paciente avisó.*/, 'Avisaste que ya autorizaste el estudio en Admisión y Egresos'],
+  [/^Estudio realizado\. Quedó sin completar.*/, 'Estudio realizado'],
+  [/^Cancelado por el paciente/, 'Cancelaste el turno'],
+];
+/** Del más nuevo al más viejo y agrupados por día, sin los pasos internos del consultorio: [{ dia, items: [{ cuando, que }] }]. */
+export function movimientosPaciente(historial) {
+  const dias = [];
+  for (const x of Object.values(historial || {}).filter((m) => m?.que && !INTERNO.test(m.que)).sort((a, b) => b.cuando - a.cuando)) {
+    const r = PARA_PACIENTE.find(([re]) => re.test(x.que)), dia = diaISO(x.cuando);
+    if (dias.at(-1)?.dia !== dia) dias.push({ dia, items: [] });
+    dias.at(-1).items.push({ cuando: x.cuando, que: r ? x.que.replace(r[0], r[1]) : x.que });
+  }
+  return dias;
+}
+
 /* ---------- Documentos ---------- */
-const presentarse = (h) => deMin(Math.max(0, aMin(h) - 30));
+/** Cuánto antes se llega. El mismo número está en el Apps Script (ENDO_LLEGADA): cambiar los dos. */
+export const LLEGADA = 20;
+export const presentarse = (h) => deMin(Math.max(0, aMin(h) - LLEGADA));
+export const LIQUIDOS_CLAROS = 'agua, caldo colado, gelatina (que no sea roja ni violeta), té o café sin leche, jugo de manzana o de uva blanca sin pulpa y bebidas deportivas';
+/* Helicobacter pylori (24-12-2026): omeprazol y similares y vonoprazan, 2 semanas antes; antibióticos y bismuto, 4 (ACG 2024, Maastricht VI).
+   turno.hp = el médico marcó al confirmar que en esta endoscopia se lo va a buscar. */
+export const HP_DIAS = 14;
+export const buscaHp = (t) => ['veda', 'doble'].includes(t?.tipo) && !!t.hp;
+const restar = (iso, d) => diaISO(new Date(`${iso}T12:00:00`).getTime() - d * MS_DIA);
+export const diaHp = (fecha, hoy) => { const d = restar(fecha, HP_DIAS); return hoy && d < hoy ? null : d; };
+export const PRAZOLES = 'omeprazol, esomeprazol, pantoprazol, lansoprazol, rabeprazol, dexlansoprazol ni vonoprazan';
 
 /**
  * Arma el consentimiento, la preparación y las recomendaciones.
@@ -455,6 +491,7 @@ export function documentos({ paciente = {}, turno, datos = {}, config = {}, extr
   const sedacion = !rsc || !!config.rscSedacion;
   const diaAntes = diaISO(new Date(`${turno.fecha}T12:00:00`).getTime() - MS_DIA);
   const tresAntes = diaISO(new Date(`${turno.fecha}T12:00:00`).getTime() - 3 * MS_DIA);
+  const dosAntes = restar(turno.fecha, 2), hp = buscaHp(turno), desdeHp = hp ? diaHp(turno.fecha, diaISO(Date.now())) : null;
   const tarde = aMin(turno.hora) >= 12 * 60;
   const med = config.medico || {};
   const edadP = paciente.edad ?? (paciente.fechaNac ? Math.floor((Date.now() - new Date(`${paciente.fechaNac}T12:00:00`)) / 31557600000) : null);
@@ -467,31 +504,36 @@ export function documentos({ paciente = {}, turno, datos = {}, config = {}, extr
   const prep = PREPARACIONES[prepId] || PREPARACIONES.peg4;
   const suma = colon && prepId ? turno.prepExtra || (turno.prep ? {} : extrasPrep(prepId, datos, edadP)) : {};
   const ayuno = colon && !porElegir ? prep.ayuno || 2 : 2;
-  const soloLiq = !porElegir && (prep.soloLiquidos || suma.bis || os || f.glp1);
   const bisCon = suma.bis && !esPeg(prepId) ? ' Antes de la toma, 2 comprimidos de bisacodilo.' : '';
 
   /* Resumen corto (lo primero que lee el paciente) */
   const resumen = [
     `${e.nombre}: ${e.queEs}`,
     sedacion ? `Dura ${e.dura}. Se hace con sedación a cargo de un anestesiólogo: vas a estar dormido/a y sin dolor.` : `Dura ${e.dura}. Habitualmente se hace sin sedación: podés sentir algo de presión o gases, pero es tolerable y te vas por tus propios medios.`,
-    `Presentate a las ${hora(presentarse(turno.hora))} (30 minutos antes) en ${config.lugar?.nombre || 'el servicio de endoscopia'}${config.lugar?.direccion ? `, ${config.lugar.direccion}` : ''}, con DNI, credencial de tu cobertura, este código y los estudios prequirúrgicos.`,
+    `Llegá a las ${hora(presentarse(turno.hora))} (${LLEGADA} minutos antes): primero avisá tu llegada en Admisión y Egresos, y después pasá a ${config.lugar?.nombre || 'Endoscopia'}${config.lugar?.direccion ? ` (${config.lugar.direccion})` : ''} con todo: DNI, credencial de tu cobertura, este código${sedacion ? ' y los estudios prequirúrgicos' : ''}.`,
     sedacion ? 'Vení con un adulto que te acompañe y te lleve de vuelta: después de la sedación no podés manejar ni irte solo/a.' : 'Sin sedación podés venir solo/a y volver manejando.',
   ];
 
   /* Preparación paso a paso */
   const pasos = [];
+  if (hp) pasos.push({ cuando: `Desde el ${fechaDia(diaHp(turno.fecha))} (2 semanas antes)`, que: [
+    desdeHp ? null : 'Esa fecha ya pasó: si los tomaste después, hablalo hoy con tu médico, porque puede convenir cambiar el turno.',
+    `No tomes ${PRAZOLES}: pueden esconder al Helicobacter pylori y el resultado puede dar negativo aunque lo tengas.`,
+    `${f.antiagregante || f.anticoagulante ? 'Tomás un remedio que puede hacer sangrar el estómago: ANTES de suspenderlos, hablá con tu médico.' : 'Si los tomás por una úlcera, un sangrado, una esofagitis grave o Barrett, o junto con aspirina, antiinflamatorios o anticoagulantes, NO los suspendas sin hablarlo antes con tu médico.'}`,
+    'Si tenés acidez, podés usar un antiácido común o famotidina, y suspendelos el día anterior.',
+    'Si tomaste antibióticos o bismuto en las últimas 4 semanas, avisale a tu médico: también pueden cambiar el resultado.',
+  ].filter(Boolean) });
   if (colon) {
-    pasos.push({ cuando: `Desde el ${fechaCorta(tresAntes)} (3 días antes)`, que: [
-      'Dieta baja en residuos: pollo sin piel, pescado, carne magra, jamón, huevo, arroz y fideos blancos, papa sin cáscara, pan blanco, manteca, queso, yogur sin frutas ni semillas, caldos, gelatina.',
+    pasos.push({ cuando: `Desde el ${fechaDia(tresAntes)} (3 días antes)`, que: [
+      `Hasta la cena del ${fechaDia(dosAntes)}, dieta baja en residuos: pollo sin piel, pescado, carne magra, jamón, huevo, arroz y fideos blancos, papa sin cáscara, pan blanco, manteca, queso, yogur sin frutas ni semillas, caldos, gelatina.`,
       'Evitá frutas y verduras, legumbres, cereales integrales, semillas (tomate, kiwi, uva, sésamo, chía, lino) y frutos secos.',
       'Suspendé el hierro por boca (si lo tomás) hasta el día del estudio.',
       f.renal || f.corazon || higado ? 'Tomá la cantidad de líquido por día que te indicó tu médico (con riñón, corazón o hígado delicados no hay que pasarse).' : 'Tomá mucha agua: al menos 2 litros por día.',
       'La receta de la preparación te llega a Metria → Endoscopia → Mis turnos. Te avisamos por correo cuando esté: comprala antes de estos días.',
     ] });
-    pasos.push({ cuando: `El ${fechaCorta(diaAntes)} (día anterior)`, que: [
-      soloLiq ? 'Todo el día SOLO líquidos claros: agua, caldo colado, té o café sin leche, jugos sin pulpa, bebidas deportivas, gelatina (no roja ni violeta). Nada sólido ni leche.'
-        : 'Desayuno y almuerzo livianos bajos en residuos. Después del almuerzo, SOLO líquidos claros: agua, caldo colado, té o café sin leche, jugos sin pulpa, bebidas deportivas, gelatina (no roja ni violeta).',
-      soloLiq || porElegir ? null : prep.dieta || null,
+    pasos.push({ cuando: `El ${fechaDia(diaAntes)} (día anterior)`, que: [
+      `Todo el día SOLO líquidos claros: ${LIQUIDOS_CLAROS}.`,
+      'Nada sólido, ni leche o yogur, ni frutas o verduras: aunque sea poco, deja restos y el estudio puede no servir.',
       porElegir ? 'Preparación: la elige tu médico según tus antecedentes. Te llega con la confirmación del turno.' : `Preparación indicada: ${prep.nombre}.`,
       suma.bis ? (bisCon ? 'Antes de cada toma, 2 comprimidos de bisacodilo de 5 mg con agua.' : 'A las 15 h, 3 comprimidos de bisacodilo de 5 mg (15 mg) con agua.') : null,
       porElegir ? null : prep.seguidas && !tarde ? `Tomas: ${prep.tarde}.` : `Primera toma: ${tarde && prep.tardeT ? prep.tardeT : prep.tarde}.`,
@@ -500,7 +542,7 @@ export function documentos({ paciente = {}, turno, datos = {}, config = {}, extr
       os ? 'Vas a tener muchas deposiciones líquidas por la bolsa: usá una bolsa abierta (con descarga), vaciala seguido y tené bolsas de repuesto.' : 'Es normal tener muchas deposiciones: quedate cerca del baño, usá crema protectora y caminá entre vaso y vaso si te da náuseas.',
     ] });
     if (!porElegir) pasos.push({ cuando: 'Cómo tomarla mejor', que: comoTomarla(prepId) });
-    pasos.push({ cuando: `El ${fechaCorta(turno.fecha)} (día del estudio)`, que: [
+    pasos.push({ cuando: `El ${fechaDia(turno.fecha)} (día del estudio)`, que: [
       porElegir ? 'Si tu médico te indica una segunda toma, respetá el horario que figura en la confirmación.' : prep.seguidas && !tarde ? 'No hay más tomas: ya tomaste las dos el día anterior. Seguí con líquidos claros.' : `Segunda toma: ${tomaTarde(tarde && prep.mananaT ? prep.mananaT : prep.manana, turno.hora)}.${bisCon}${tarde || prep.seguidas ? '' : ' Si tu turno es muy temprano, consultá si conviene tomarla de madrugada o toda la tarde anterior.'}`,
       ...(munon && !porElegir ? ['El recto que quedó cerrado no se limpia con lo que tomás por boca: hace falta lavarlo con enemas.', ...pasosEnema(turno.hora), 'Es normal que salga moco. Si no te los podés poner en tu casa, avisanos antes: vemos cómo ayudarte.'] : []),
       os === 'definitiva' ? 'No te pongas enemas: en tu operación se sacó el recto.' : null,
@@ -512,8 +554,8 @@ export function documentos({ paciente = {}, turno, datos = {}, config = {}, extr
     // Con recto cerrado, riñón enfermo, corazón o 65 años o más, el enema va sin fosfato
     const sinFosfato = munon || f.renal || f.corazon || (edadP ?? 0) >= 65;
     const pr = sinFosfato ? { nombre: 'Dos enemas de solución fisiológica', pasos: pasosEnema(turno.hora) } : PREP_RSC[config.prepRsc] || PREP_RSC.enema2;
-    pasos.push({ cuando: `El ${fechaCorta(diaAntes)} (día anterior)`, que: ['Comidas livianas; cená temprano y sin verduras ni frutas.', sinFosfato ? 'Comprá en la farmacia 2 soluciones fisiológicas de 250 ml y 2 equipos descartables para enema. No compres los enemas de fosfato (Fleet, Enemol).' : 'Comprá en la farmacia el enema de fosfato de sodio (por ejemplo Fleet o Enemol).'] });
-    pasos.push({ cuando: `El ${fechaCorta(turno.fecha)} (día del estudio)`, que: [
+    pasos.push({ cuando: `El ${fechaDia(diaAntes)} (día anterior)`, que: ['Comidas livianas; cená temprano y sin verduras ni frutas.', sinFosfato ? 'Comprá en la farmacia 2 soluciones fisiológicas de 250 ml y 2 equipos descartables para enema. No compres los enemas de fosfato (Fleet, Enemol).' : 'Comprá en la farmacia el enema de fosfato de sodio (por ejemplo Fleet o Enemol).'] });
+    pasos.push({ cuando: `El ${fechaDia(turno.fecha)} (día del estudio)`, que: [
       ...(sedacion
         ? [`Como el estudio es con sedación: ayuno de sólidos desde las ${hora(deMin(Math.max(0, aMin(turno.hora) - 8 * 60)))} y líquidos claros solo hasta las ${hora(deMin(Math.max(0, aMin(turno.hora) - 2 * 60)))}.`]
         : ['Podés tomar un desayuno liviano (té o café, tostadas). Después del enema no comas nada.']),
@@ -521,11 +563,11 @@ export function documentos({ paciente = {}, turno, datos = {}, config = {}, extr
       'Si tenés enfermedad renal o hemorroides muy dolorosas, avisá antes: puede cambiarse por enemas de agua tibia.',
     ] });
   } else {
-    pasos.push({ cuando: `El ${fechaCorta(diaAntes)} (día anterior)`, que: [
+    pasos.push({ cuando: `El ${fechaDia(diaAntes)} (día anterior)`, que: [
       'Cená liviano antes de las 22 h.',
       f.glp1 ? 'Como usás un GLP-1, ese día hacé solo dieta líquida (ver tus recomendaciones).' : 'No hace falta ninguna otra preparación.',
     ] });
-    pasos.push({ cuando: `El ${fechaCorta(turno.fecha)} (día del estudio)`, que: [
+    pasos.push({ cuando: `El ${fechaDia(turno.fecha)} (día del estudio)`, que: [
       `Ayuno de sólidos de 8 horas: no comas nada desde las ${hora(deMin(Math.max(0, aMin(turno.hora) - 8 * 60)))}.`,
       `Líquidos claros (agua, té o café sin leche, jugo sin pulpa) solo hasta las ${hora(deMin(Math.max(0, aMin(turno.hora) - 2 * 60)))} (2 horas antes).`,
       'Nada de chicles, caramelos ni cigarrillos esa mañana.',
@@ -542,10 +584,12 @@ export function documentos({ paciente = {}, turno, datos = {}, config = {}, extr
   /* Recomendaciones según las guías y los factores del paciente */
   const rec = [];
   rec.push({ tono: 'info', titulo: 'Medicación habitual', texto: 'Tomá tus remedios de siempre con un sorbo de agua hasta 2 horas antes (por ejemplo, los de la presión, el corazón o la tiroides), salvo los que se nombran abajo.' });
+  if (alta && !hp) rec.push({ tono: 'aviso', titulo: 'Omeprazol, pantoprazol, vonoprazan y similares', texto: 'Seguí tomándolos como siempre, salvo que tu médico te diga que en este estudio va a buscar Helicobacter pylori: en ese caso se suspenden 2 semanas antes, porque pueden esconderlo. No los suspendas por tu cuenta si los tomás por una úlcera, un sangrado o para proteger el estómago.' });
   if (f.anticoagulante) rec.push({ tono: 'peligro', titulo: 'Anticoagulantes', texto: 'NO los suspendas por tu cuenta. Según las guías ASGE/ACG 2022 y BSG/ESGE 2021, para estudios diagnósticos muchas veces se siguen tomando y, si se prevé sacar pólipos, se suspenden unos días con pauta del médico (el acenocumarol o la warfarina con control de RIN; apixabán, rivaroxabán o dabigatrán según la función renal). Tu médico te va a indicar cómo hacerlo.' });
   if (f.antiagregante) rec.push({ tono: 'aviso', titulo: 'Aspirina y antiagregantes', texto: 'La aspirina en dosis bajas por lo general se sigue tomando. El clopidogrel, prasugrel o ticagrelor pueden requerir una pausa si se sacan pólipos: no los suspendas sin consultar, sobre todo si tenés un stent coronario.' });
   if (f.glp1) rec.push({ tono: 'aviso', titulo: 'Semaglutida, tirzepatida y otros GLP-1', texto: 'Estos medicamentos vacían el estómago más lento. La guía multisocietaria 2024 aconseja, en la mayoría de los casos, seguir con el tratamiento y hacer dieta solo líquida las 24 horas previas. Si ese día tenés náuseas, vómitos o hinchazón, avisá en Admisión: puede ser necesario reprogramar. Tu médico puede indicarte saltear la dosis semanal previa.' });
   if (f.insulina) rec.push({ tono: 'aviso', titulo: 'Insulina', texto: 'La noche anterior usá la mitad de la dosis de insulina lenta y la mañana del estudio no te apliques la rápida. Medí tu glucemia al levantarte y llevá caramelos por si baja: si tenés menos de 70 mg/dL, tomá un vaso de jugo azucarado (es líquido claro) y avisá. Confirmá la dosis con tu médico.' });
+  if (colon && (f.insulina || f.antidiabeticos)) rec.push({ tono: 'peligro', titulo: 'Diabetes y el día de líquidos', texto: 'El día anterior no vas a comer sólidos: con la dosis de siempre te puede bajar el azúcar. Hablá con tu médico antes de ese día para ajustarla. Ese día tomá también líquidos con azúcar (té azucarado, jugo de manzana), medite más seguido y, si tenés menos de 70 mg/dL, tomá medio vaso de jugo y volvé a medirte a los 15 minutos.' });
   if (f.antidiabeticos) rec.push({ tono: 'aviso', titulo: 'Pastillas para la diabetes', texto: 'La mañana del estudio no las tomes; retomalas cuando vuelvas a comer. Si tomás dapagliflozina, empagliflozina o similares (gliflozinas), en general se suspenden 3 días antes: consultalo con tu médico.' });
   if (colon && !porElegir && auto?.porque.length) rec.push({ tono: 'info', titulo: 'Por qué esta preparación', texto: `La elegimos para vos (${auto.porque.join(', ')}). Tu médico la revisa al confirmar el turno.` });
   if (prep.fosfato && colon && !porElegir && motivosContra('fosfodom', datos, edadP).length) rec.push({ tono: 'peligro', titulo: 'Fosfo-Dom en tu caso', texto: 'Tu médico lo eligió conociendo tus antecedentes. Tomá todo el líquido indicado y, ante mareos, vómitos o si orinás poco, consultá enseguida.' });
@@ -581,6 +625,7 @@ export function documentos({ paciente = {}, turno, datos = {}, config = {}, extr
   const consentimiento = [
     ['Estudio propuesto', `${e.nombre}. ${e.queEs} Durante el estudio pueden tomarse biopsias (muestras pequeñas e indoloras) y, si hace falta, ${colon || rsc ? 'sacarse pólipos (polipectomía), ' : ''}hacer tatuaje endoscópico o tratar un sangrado.`],
     ['Objetivo y beneficios', 'Diagnosticar la causa de los síntomas, prevenir o detectar a tiempo enfermedades como el cáncer digestivo y, en el mismo acto, tratar lesiones (pólipos o sangrados) sin cirugía.'],
+    ...(colon ? [['Preparación', 'Para que el estudio sirva, el día anterior tomo solo líquidos claros (agua, caldo colado, gelatina que no sea roja ni violeta), nada sólido, y completo la preparación indicada. Si no queda limpio, pueden no verse lesiones y haber que repetirlo.']] : []),
     ['Sedación', sedacion ? 'El estudio se hace con sedación endovenosa controlada por un médico anestesiólogo, con monitoreo de la presión, el ritmo cardíaco y el oxígeno.' : 'El estudio habitualmente se hace sin sedación. Si durante el procedimiento hiciera falta, el equipo médico me lo propondrá.'],
     ['Riesgos y molestias previsibles', riesgos.join(' ')],
     ['Alternativas', alternativas.join(' ')],
@@ -634,7 +679,7 @@ export function ics({ codigo, tipo, fecha, hora: hh, lugar = '' }) {
     `UID:${codigo}@metria`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`,
     `DTSTART;TZID=America/Argentina/Buenos_Aires:${ini}`, `DTEND;TZID=America/Argentina/Buenos_Aires:${fin}`,
     `SUMMARY:${esc(`${e.corto} · turno ${codigo}`)}`, `LOCATION:${esc(lugar)}`,
-    `DESCRIPTION:${esc(`Presentarse 30 minutos antes con DNI, cobertura y el código ${codigo}. Venir acompañado/a.`)}`,
+    `DESCRIPTION:${esc(`Llegar ${LLEGADA} minutos antes: primero avisar en Admisión y Egresos y después pasar a Endoscopia, con DNI, cobertura y el código ${codigo}. Venir acompañado/a.`)}`,
     'BEGIN:VALARM', 'TRIGGER:-P1D', 'ACTION:DISPLAY', 'DESCRIPTION:Mañana tenés tu estudio: revisá la preparación', 'END:VALARM',
     'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
 }

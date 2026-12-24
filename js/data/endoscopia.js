@@ -276,7 +276,7 @@ export async function liberarCupos(fecha, horas) {
 export async function confirmarTurno(pacUid, id, t, turnosDelPaciente = {}) {
   const base = `turnosEndo/${pacUid}/${id}`;
   await B().actualizar('', {
-    [`${base}/estado`]: 'confirmado', [`${base}/reemplaza`]: null,
+    [`${base}/estado`]: 'confirmado', [`${base}/reemplaza`]: null, [`${base}/hp`]: t.hp ? true : null,
     [`${base}/historial/${B().nuevaClave()}`]: { cuando: B().TS, que: 'Turno confirmado por el médico', por: 'consultorio' },
     [`estadoTurno/${t.codigo}/estado`]: 'confirmado', [`estadoTurno/${t.codigo}/actualizado`]: B().TS,
   });
@@ -302,7 +302,7 @@ export async function cambiarTurno(pacUid, id, t, nuevo, { motivo = '', ahora, t
   for (const k of nuevo.cupos) c[`ocupacionEndo/${nuevo.fecha}/${k}`] = id;
   Object.assign(c, {
     [`${base}/estado`]: 'confirmado', [`${base}/fecha`]: nuevo.fecha, [`${base}/hora`]: nuevo.hora, [`${base}/cupos`]: nuevo.cupos,
-    [`${base}/reprogramaciones`]: veces, [`${base}/motivo`]: motivoTxt || null, [`${base}/sinValidar`]: null, [`${base}/reemplaza`]: null,
+    [`${base}/reprogramaciones`]: veces, [`${base}/motivo`]: motivoTxt || null, [`${base}/sinValidar`]: null, [`${base}/reemplaza`]: null, [`${base}/hp`]: t.hp ? true : null,
     [`${base}/docsAprobados`]: null, // tenían el horario anterior
     [`${base}/historial/${B().nuevaClave()}`]: { cuando: B().TS, que: `El consultorio cambió el turno: del ${E.fechaCorta(t.fecha)} ${E.hora(t.hora)} al ${E.fechaCorta(nuevo.fecha)} ${E.hora(nuevo.hora)}${motivoTxt ? ` (${motivoTxt})` : ''}`, por: 'consultorio' },
     [`estadoTurno/${t.codigo}`]: { t: id, estado: 'confirmado', tipo: t.tipo, fecha: nuevo.fecha, hora: nuevo.hora, reprogramaciones: veces, motivo: motivoTxt || null, autorizado: t.autorizado ? true : null, actualizado: B().TS },

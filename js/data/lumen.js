@@ -43,11 +43,16 @@ export async function cabezal(id) {
     dia: Number.isFinite(cuando) ? cuando : null, fecha: fechas[0] || null, muestras: est.some((x) => x.b?.booleanValue === true), urgente: est.some((x) => x.u?.booleanValue === true),
     control: Object.keys(control).length ? control : null, vence: Date.parse(f.vence?.timestampValue || '') || null };
 }
+/** El número tal como lo lee LUMEN (num() de su entrega.js): sin puntos, sin «DNI» adelante. Tienen que ser iguales para que abra. */
+export function numDoc(d) {
+  const t = String(d || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), n = t.replace(/^[A-Z]+/, '').replace(/[OQ]/g, '0').replace(/[IL]/g, '1').replace(/[A-Z]+$/, '');
+  return /^\d{6,}$/.test(n) ? n.replace(/^0+/, '') : t;
+}
 const deB64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 /** Abre el tratamiento del informe con la llave del QR y el DNI (el mismo cifrado de LUMEN). null si no viene o el DNI no es el del informe. */
 export async function abrirTratamiento(cifrado, { id, llave }, dni) {
   if (!cifrado?.length || !llave || !dni) return null;
-  const T = new TextEncoder(), doc = String(dni).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const T = new TextEncoder(), doc = numDoc(dni);
   const base = await crypto.subtle.importKey('raw', T.encode(`${llave}|${doc}`), 'PBKDF2', false, ['deriveKey']);
   const k = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: T.encode(`LUMEN|${id}`), iterations: 210000 }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
   const out = {};
@@ -109,12 +114,21 @@ export function endoscopias(lumen, turnos) {
   const libres = [...l];
   for (const t of Object.values(turnos || {}).filter((x) => x?.estado === 'realizado')) {
     const i = libres.findIndex((x) => x.fecha === t.fecha && (x.tipo === t.tipo || x.tipo === 'otro' || t.tipo === 'doble'));
-    if (i >= 0) libres.splice(i, 1); else l.push({ tipo: t.tipo, fecha: t.fecha });
+    if (i < 0) { l.push({ tipo: t.tipo, fecha: t.fecha }); continue; }
+    const [x] = libres.splice(i, 1);
+    if (t.tipo === 'doble' && x.tipo === 'otro') x.tipo = 'doble'; // LUMEN no dijo cuál era: lo dice el turno
+    if (t.tipo !== 'doble' || !['veda', 'vcc'].includes(x.tipo)) continue;
+    // Turno doble con un informe por estudio: el otro también se hizo, tenga o no su QR sumado
+    const otro = x.tipo === 'veda' ? 'vcc' : 'veda', k = libres.findIndex((y) => y.fecha === t.fecha && y.tipo === otro);
+    if (k >= 0) libres.splice(k, 1); else l.push({ tipo: otro, fecha: t.fecha });
   }
   return l.sort((a, b) => b.fecha.localeCompare(a.fecha));
 }
+/** Una VEDA y una VCC hechas en el mismo turno son dos estudios. */
+const partesDe = (x) => (x.tipo === 'doble' ? ['veda', 'vcc'] : [x.tipo]);
+export const cuantasEndoscopias = (lista) => lista.reduce((n, x) => n + partesDe(x).length, 0);
 export function cuentaPorTipo(lista) {
-  const c = {}; for (const x of lista) c[x.tipo] = (c[x.tipo] || 0) + 1;
+  const c = {}; for (const p of lista.flatMap(partesDe)) c[p] = (c[p] || 0) + 1;
   return Object.keys(TIPOS_LUMEN).filter((k) => c[k]).map((k) => [k, c[k]]);
 }
 /** El informe de LUMEN que corresponde a un turno realizado (mismo día y mismo estudio). */

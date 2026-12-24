@@ -4,7 +4,7 @@ import { icono } from '../core/iconos.js';
 import { tarjeta, chip, aviso, vacio, modal, confirmar, toast, cargando, fechaHora } from '../core/ui.js';
 import { backend } from '../data/servicio.js';
 import { puedeEscanear, lectorQR, leerQRImagen } from '../ui/qr.js';
-import { TIPOS_LUMEN, leerEnlace, enlaceLumen, cabezal, sumarEstudio, quitarEstudio, endoscopias, cuentaPorTipo, ponerAlDia, textoControl } from '../data/lumen.js';
+import { TIPOS_LUMEN, leerEnlace, enlaceLumen, cabezal, sumarEstudio, quitarEstudio, endoscopias, cuentaPorTipo, cuantasEndoscopias, ponerAlDia, textoControl } from '../data/lumen.js';
 
 const aISO = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const verFecha = (iso) => iso.split('-').reverse().join('/');
@@ -14,7 +14,7 @@ export function tarjetaEndoscopias({ pac, rol, lumen, llaves = {}, turnos }) {
   ponerAlDia(pac, lumen, llaves);
   const lista = endoscopias(lumen, turnos), ahora = backend().ahora(), esPac = rol === 'paciente';
   return tarjeta(esPac ? 'Tus endoscopías' : 'Endoscopías', { icono: 'endoscopio', seccion: 'endoscopia' },
-    lista.length ? h('div.endo-cuenta', h('strong.num', String(lista.length)), h('span', lista.length === 1 ? 'estudio' : 'estudios'),
+    lista.length ? h('div.endo-cuenta', h('strong.num', String(cuantasEndoscopias(lista))), h('span', cuantasEndoscopias(lista) === 1 ? 'estudio' : 'estudios'),
       h('div.endo-tipos', ...cuentaPorTipo(lista).map(([k, n]) => chip(`${TIPOS_LUMEN[k]}: ${n}`, 'neutro')))) : vacio('endoscopio', 'Todavía no hay endoscopías', esPac ? 'Cuando te hagas una, sumala con el QR del papel que te dieron.' : 'Se suman con el QR del informe de LUMEN.'),
     lista.length ? h('ul.endo-lista', ...lista.map((x) => fila(x))) : null,
     h('button.btn.btn--suave', { type: 'button', onclick: () => sumar(pac, rol, lumen) }, icono('qr', { tam: 16 }), 'Sumar con el QR del informe'),

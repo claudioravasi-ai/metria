@@ -60,10 +60,10 @@ export function ticket(t, { config, paciente, chico = false } = {}) {
         h('div', h('small', 'Hacia'), h('strong.tk-sigla', e.corto.replace(' + ', '+')), h('span', 'Sala de endoscopia'))),
       h('div.tk-grilla',
         dato('Paciente', paciente || t.paciente?.n || '—', '.tk-dato--ancho'),
-        dato('Estudio', e.nombre, '.tk-dato--ancho'),
+        dato('Estudio', e.nombre.replace(' (turno doble)', ''), '.tk-dato--ancho'),
         dato('Fecha', fechaTk),
         dato('Hora', E.hora(t.hora)),
-        dato('Presentarse', E.hora(E.deMin(E.aMin(t.hora) - 30))),
+        dato('Llegar', E.hora(E.presentarse(t.hora))),
         dato('Turno', e.simple ? 'Simple' : 'Doble')),
       h('div.tk-lugar', icono('inicio', { tam: 14 }), `${cfg.lugar.nombre}${cfg.lugar.direccion ? ' · ' + cfg.lugar.direccion : ''}`)),
     h('div.tk-corte', { 'aria-hidden': 'true' }),
@@ -194,7 +194,7 @@ const conAutorizar = (secciones, tipo, t) => (['turno', 'reprogramado'].includes
 export function avisoAutorizar(uid, id, t) {
   if (!E.faltaAutorizar(t)) return null;
   return h('div.recordatorio.recordatorio--autorizar', icono('escudo', { tam: 22 }), h('div', h('strong', 'No te olvides de autorizar tu estudio'),
-    h('p', `Tu ${E.ESTUDIOS[t.tipo].corto} del ${E.fechaCorta(t.fecha)} está confirmada. Si todavía no pasaste, acercate a Admisión y Egresos con tu DNI, la credencial y la orden médica.`),
+    h('p', `Tu ${E.ESTUDIOS[t.tipo].corto} del ${E.fechaDia(t.fecha)} está confirmada. Si todavía no pasaste, acercate a Admisión y Egresos con tu DNI, la credencial y la orden médica.`),
     h('button.btn.btn--suave', { type: 'button', onclick: async (ev) => { const b = ev.currentTarget; b.disabled = true; try { await D.marcarAutorizado(uid, id, t); toast('¡Listo! Tu turno está en condiciones.', 'ok'); } catch (e) { console.error(e); toast('No se pudo guardar. Revisá la conexión.', 'error'); b.disabled = false; } } }, icono('ok', { tam: 16 }), 'Ya lo autoricé')));
 }
 
@@ -209,7 +209,7 @@ async function mandarCorreo({ tipo, uid, t, id, docs, ordenes, paciente, config,
   const cfg = D.configCompleta(config);
   const datos = {
     tipo, pac: uid, turno: id || null, codigo: t?.codigo || null, secciones,
-    ticket: conPase ? { estudio: E.ESTUDIOS[t.tipo].nombre, fecha: E.fechaLarga(t.fecha), hora: E.hora(t.hora), presentarse: E.hora(E.deMin(E.aMin(t.hora) - 30)), lugar: `${cfg.lugar.nombre}${cfg.lugar.direccion ? ', ' + cfg.lugar.direccion : ''}`, estado: E.ESTADOS[E.estadoVisible(t)].nombre, url: urlTurno(t.codigo), paciente } : null,
+    ticket: conPase ? { estudio: E.ESTUDIOS[t.tipo].nombre, fecha: E.fechaLarga(t.fecha), hora: E.hora(t.hora), presentarse: E.hora(E.presentarse(t.hora)), lugar: `${cfg.lugar.nombre}${cfg.lugar.direccion ? ', ' + cfg.lugar.direccion : ''}`, estado: E.ESTADOS[E.estadoVisible(t)].nombre, url: urlTurno(t.codigo), paciente } : null,
     qr: conPase ? await qrPNG(urlTurno(t.codigo)).catch(() => null) : null,
     medico: ordenes ? { nombre: cfg.medico.nombre, matricula: cfg.medico.matricula } : null,
   };
@@ -261,7 +261,7 @@ function wordEnvio(envio, { config }) {
   const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>${escH(TIT_ENVIO[envio.tipo])}</title>
 <style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#1f2937} h1{color:#be185d;font-size:18pt;margin:0} h2{font-size:13pt;margin:16pt 0 4pt;padding:4pt 8pt;color:#fff} li{margin:2pt 0} .cab{border-bottom:3pt solid #be185d;padding-bottom:6pt;margin-bottom:10pt} .tk{border:2pt dashed #be185d;padding:8pt;margin:8pt 0;background:#fdf2f8} .pie{margin-top:18pt;border-top:1pt solid #cbd5e1;padding-top:6pt;color:#64748b;font-size:9pt}</style></head><body>
 <div class="cab"><b style="color:#4283aa;letter-spacing:2pt">${escH(CONFIG.app.toUpperCase())} · ENDOSCOPIA DIGESTIVA</b><h1>${escH(TIT_ENVIO[envio.tipo] || 'Documento para el paciente')}</h1><p>${escH(envio.paciente || 'Paciente')}${envio.codigo ? ' · Turno <b>' + escH(envio.codigo) + '</b>' : ''} · ${new Date(B().ahora()).toLocaleDateString('es-AR')}</p></div>
-${tk ? `<div class="tk"><b>${escH(tk.estudio)}</b><br>Fecha: <b>${escH(tk.fecha)}</b> · Hora: <b>${escH(tk.hora)} h</b> · Presentarse: <b>${escH(tk.presentarse)} h</b><br>Lugar: ${escH(tk.lugar)}<br>Código del turno: <b>${escH(envio.codigo)}</b></div>` : ''}
+${tk ? `<div class="tk"><b>${escH(tk.estudio)}</b><br>Fecha: <b>${escH(tk.fecha)}</b> · Hora: <b>${escH(tk.hora)} h</b> · Llegar: <b>${escH(tk.presentarse)} h</b>, primero a Admisión y Egresos<br>Lugar: ${escH(tk.lugar)}<br>Código del turno: <b>${escH(envio.codigo)}</b></div>` : ''}
 ${unRp(envio.secciones).map(([tit, l], i) => `<h2 style="background:${colores[i % 5]}">${escH(tit)}</h2><ul>${(l || []).map((x) => (x === 'Rp/' ? '<li style="list-style:none;margin-left:-14pt;font:italic bold 15pt Georgia,serif;color:#be185d">Rp/</li>' : `<li>${escH(x)}</li>`)).join('')}</ul>`).join('\n')}
 <p class="pie">${escH(cfg.medico.nombre || '')} ${escH(cfg.medico.matricula || '')} · ${escH(cfg.lugar.nombre)} ${escH(cfg.lugar.direccion || '')} · Emergencias: 107</p></body></html>`;
   descargar(`${(envio.paciente || 'paciente').replace(/[^\wáéíóúñ ,.-]/gi, '')} - ${TIT_ENVIO[envio.tipo] || 'documento'}.doc`, '\ufeff' + html, 'application/msword');
@@ -849,7 +849,7 @@ function pasoDocs(ctx, ir, cfg) {
   revisar();
   const e = E.ESTUDIOS[W.tipo];
   return h('div.endo-docs-paso',
-    h('div.turno-elegido', { style: { '--c1': e.c1, '--c2': e.c2 } }, icono('calendario', { tam: 22 }), h('div', h('strong', `${e.corto} · ${E.fechaLarga(W.fecha)} · ${E.hora(W.libre.hora)} h`), h('small', `Presentate a las ${docs.presentarse}`)),
+    h('div.turno-elegido', { style: { '--c1': e.c1, '--c2': e.c2 } }, icono('calendario', { tam: 22 }), h('div', h('strong', `${e.corto} · ${E.fechaLarga(W.fecha)} · ${E.hora(W.libre.hora)} h`), h('small', `Llegá a las ${docs.presentarse}, primero a Admisión y Egresos`)),
       h('button.btn-link', { type: 'button', onclick: () => ir('turno') }, 'Cambiar')),
     E.ordenFalta({ tipo: W.tipo, ordenMedica: { ...(W.ordenes || []).map((o) => ({ para: W.tipo === 'doble' ? o.para : W.tipo })) } }).length && !W.sinOrden ? tarjetaOrdenNueva(ctx) : null,
     bloqueDocs(docs, W.ia),
@@ -883,12 +883,13 @@ function pasoTicket(ctx, ir, cfg) {
 function accionesTurno(ctx, id, t, docs, nombre) {
   const cfg = D.configCompleta(ctx.config);
   return h('div.botones.ticket-acc',
-    h('button.btn.btn--suave', { type: 'button', onclick: () => imprimir(hojaTurno(t, { docs, paciente: nombre, config: ctx.config }), `turno-${t.codigo}`) }, icono('imprimir', { tam: 16 }), 'Imprimir o PDF'),
+    h('button.btn.btn--suave', { type: 'button', onclick: () => imprimir(hojaTurno(t, { docs, paciente: nombre, config: ctx.config }), `turno-${t.codigo}`) }, icono('imprimir', { tam: 16 }), 'Imprimir mi turno'),
     t.estado === 'pedido' ? null : h('button.btn.btn--suave', { type: 'button', onclick: () => descargar(`turno-${t.codigo}.ics`, E.ics({ ...t, lugar: `${cfg.lugar.nombre} ${cfg.lugar.direccion}`.trim() }), 'text/calendar') }, icono('calendario', { tam: 16 }), 'Agregar al calendario'),
     // Solo un turno vigente se reenvía; el pedido todavía no tiene confirmación para mandar
     !['confirmado', 'admitido'].includes(t.estado) ? null
       : h('button.btn.btn--suave', { type: 'button', onclick: () => mandarCorreo({ tipo: 'turno', uid: ctx.uid, t, id, docs, paciente: nombre, config: ctx.config, email: ctx.perfil.email, aprobadas: t.docsAprobados?.secciones || null }) }, icono('campana', { tam: 16 }), 'Reenviar al correo'),
-    navigator.share ? h('button.btn.btn--suave', { type: 'button', onclick: () => navigator.share({ title: `Turno ${t.codigo}`, text: `Mi turno de ${E.ESTUDIOS[t.tipo].corto}: ${E.fechaLarga(t.fecha)} ${E.hora(t.hora)} h. Código ${t.codigo}`, url: urlTurno(t.codigo) }).catch(() => {}) }, icono('flechaDer', { tam: 16 }), 'Compartir') : null);
+    navigator.share ? h('button.btn.btn--suave', { type: 'button', onclick: () => navigator.share({ title: `Turno ${t.codigo}`, text: `Mi turno de ${E.ESTUDIOS[t.tipo].corto}: ${E.fechaLarga(t.fecha)} ${E.hora(t.hora)} h. Código ${t.codigo}`, url: urlTurno(t.codigo) }).catch(() => {}) }, icono('flechaDer', { tam: 16 }), 'Compartir') : null,
+    h('p.ayuda.ticket-acc-nota', `Se imprime o se guarda en PDF: tu pase, la preparación, las recomendaciones y el consentimiento.${tieneColon(t.tipo) ? ' La receta va aparte: cuando está lista, tiene su propio botón arriba.' : ''}`));
 }
 
 /* ---------- Mis turnos ---------- */
@@ -901,14 +902,14 @@ function misTurnos(ctx, ir, cfg, activos) {
       const est = E.estadoVisible(t);
       return h('section.turno-bloque',
         avisoAutorizar(ctx.uid, id, t),
-        E.dentroDe48h(t, B().ahora()) ? h('div.recordatorio.recordatorio--pronto', icono('campana', { tam: 22 }), h('div', h('strong', `Tu estudio es ${E.faltaTexto(t, B().ahora())}: ${E.fechaLarga(t.fecha)} a las ${E.hora(t.hora)}`), h('p', `Presentate a las ${docs.presentarse}. Repasá la preparación paso a paso (abajo) y no te olvides del acompañante.`))) : null,
+        E.dentroDe48h(t, B().ahora()) ? h('div.recordatorio.recordatorio--pronto', icono('campana', { tam: 22 }), h('div', h('strong', `Tu estudio es ${E.faltaTexto(t, B().ahora())}: ${E.fechaLarga(t.fecha)} a las ${E.hora(t.hora)}`), h('p', `Llegá a las ${docs.presentarse}: primero avisá en Admisión y Egresos y después pasá a Endoscopia. Repasá la preparación paso a paso (abajo) y no te olvides del acompañante.`))) : null,
         aviso(E.ESTADOS[est].tono === 'peligro' ? 'peligro' : E.ESTADOS[est].tono === 'aviso' ? 'aviso' : 'ok', h('span', h('strong', `${E.ESTADOS[est].nombre}. `), E.ESTADOS[est].texto, t.motivo && !['confirmado', 'condiciones'].includes(est) ? ` Motivo: ${t.motivo}.` : '')),
         ticket(t, { config: ctx.config, paciente: nombre }),
         tarjetaOrdenTurno(ctx, id, t),
         tarjetaReceta(ctx, id, t),
-        lineaEstado(t),
         accionesTurno(ctx, id, t, docs, nombre),
         h('details.plegable', h('summary', h('span', 'Preparación, recomendaciones y consentimiento'), icono('chevronAbajo', { tam: 18 })), h('div.plegable-cuerpo', t.docsAprobados ? docsAprobados(t) : bloqueDocs(docs, null), tarjeta('Consentimiento', { icono: 'editar' }, firmasHTML(t), h('p.ayuda', 'El día del estudio llevá tu DNI: lo firmás de puño y letra al llegar.'), h('div.botones', h('button.btn.btn--suave', { type: 'button', onclick: () => verConsentimiento(t, docs, ctx.perfil.dni) }, icono('ojo', { tam: 16 }), 'Ver el consentimiento')), selloConsentimiento(t)))),
+        movimientos(id, t),
         t.estado === 'confirmado' && !ctx.espera && t.fecha > E.primerDiaPaciente(B().ahora()) ? h('button.btn.btn--suave', { type: 'button', onclick: () => anotarme(ctx, { tipo: t.tipo, antesDe: t.fecha, turno: id }) }, icono('reloj', { tam: 16 }), 'Avisame si se libera un lugar antes') : null,
         ['pedido', 'confirmado', 'suspendido'].includes(t.estado) ? h('button.btn-link.btn-peligro', { type: 'button', onclick: async () => {
           const tarde = E.dentroDe48h(t, B().ahora());
@@ -933,9 +934,16 @@ function docsAprobados(t) {
     h('div.doc-app', ...(t.docsAprobados.secciones || []).filter(([tit]) => !/^Consentimiento/.test(tit)).map(([tit, l]) => h('section', h('h4', ICONO_SEC(tit), ' ', tit), h('ul', ...(l || []).map((x) => h('li', x)))))));
 }
 
-function lineaEstado(t) {
-  const hitos = Object.values(t.historial || {}).sort((a, b) => a.cuando - b.cuando);
-  return h('ol.linea-estado', ...hitos.map((x) => h('li', h('time', fechaHora(x.cuando)), h('span', x.que))));
+/** Solapa con lo que fue pasando con el turno. Viene cerrada y dice el último movimiento; si la persona la abrió, sigue abierta. */
+const MOV_ABIERTOS = new Set();
+const horaMov = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+function movimientos(id, t) {
+  const dias = E.movimientosPaciente(t.historial), hoy = hoyISO(B().ahora());
+  if (!dias.length) return null;
+  const nombreDia = (d) => (d === hoy ? 'Hoy' : E.fechaLarga(d).replace(/^./, (l) => l.toUpperCase())), u = dias[0].items[0];
+  return h('details.plegable.movs', { open: MOV_ABIERTOS.has(id), ontoggle: (ev) => { MOV_ABIERTOS[ev.currentTarget.open ? 'add' : 'delete'](id); } },
+    h('summary', h('span', 'Movimientos de tu turno', h('small', `Último: ${u.que}`)), icono('chevronAbajo', { tam: 18 })),
+    h('div.plegable-cuerpo', ...dias.map((d) => h('section.movs-dia', h('h4', nombreDia(d.dia)), h('ol', ...d.items.map((x) => h('li', h('time', horaMov(x.cuando)), h('span', x.que))))))));
 }
 
 /* ======================= INFORME Y PRÓXIMO CONTROL ======================= */
@@ -1095,6 +1103,20 @@ const lineaMotivos = (t) => {
   return l.length ? h('p.turno-motivos', h('strong', l.length > 1 ? 'Motivos del estudio: ' : 'Motivo del estudio: '), E.textoMotivos(t.datos), t.datos.motivoOrden ? h('small', ' (según la orden)') : null, txt ? h('span', ` «${txt}»`) : null) : null;
 };
 
+/** VEDA: si se busca Helicobacter, el paciente recibe el aviso de suspender prazoles y vonoprazan 2 semanas antes. */
+function cajaHp(t) {
+  if (!['veda', 'doble'].includes(t.tipo)) return { el: null, valor: () => null };
+  const hoy = hoyISO(B().ahora()), desde = E.diaHp(t.fecha, hoy), faltan = Math.round((new Date(`${t.fecha}T12:00:00`) - new Date(`${hoy}T12:00:00`)) / 86400000);
+  const a = t.datos?.antecedentes || {}, ojo = h('div.hp-ojo', { hidden: true },
+    desde ? null : aviso('aviso', `Faltan ${faltan} días: no llega a las 2 semanas sin prazoles y puede dar un falso negativo. Si es lo principal del estudio, conviene cambiar la fecha.`),
+    a.antiagregante || a.anticoagulante ? aviso('peligro', `Toma ${[a.antiagregante && 'aspirina u otro antiagregante', a.anticoagulante && 'anticoagulantes'].filter(Boolean).join(' y ')}: el prazol puede estar protegiéndole el estómago. El aviso le pide que hable con vos antes de suspenderlo.`) : null);
+  const c = h('input', { type: 'checkbox', checked: !!t.hp, onchange: () => { ojo.hidden = !c.checked; } });
+  ojo.hidden = !c.checked;
+  return { valor: () => c.checked || null, el: h('div.hp-caja', h('label.check', c, h('span', h('strong', 'Voy a buscar Helicobacter pylori'), h('small', `Le avisa que suspenda omeprazol y similares y vonoprazan ${desde ? `desde el ${E.fechaDia(desde)} (2 semanas antes)` : '2 semanas antes'}.`))), ojo) };
+}
+/** El médico editó los textos a mano: se respetan y se suma solo el paso del Helicobacter, si no estaba. */
+const conHp = (secciones, docs) => (secciones.some(([, l]) => /helicobacter/i.test((l || []).join(' ')) && /No tomes/.test((l || []).join(' '))) ? secciones : [[`Preparación · ${docs.pasos[0].cuando}`, docs.pasos[0].que], ...secciones]);
+
 /** Valida el pedido: el turno pasa a «Confirmado» y recién ahí sale el correo con el ticket y la preparación. */
 async function confirmarPedido(x, ctx, btn) {
   const si = h('button.btn.btn--primario', { type: 'button' }, icono('ok', { tam: 16 }), 'Confirmar y avisar');
@@ -1105,24 +1127,25 @@ async function confirmarPedido(x, ctx, btn) {
   catch (e) { console.error(e); toast('No se pudieron traer los datos del paciente. Revisá la conexión.', 'error'); btn.disabled = false; return; }
   btn.disabled = false;
   const sinOrden = E.ordenFalta(x.t);
+  const hp = cajaHp(x.t);
   const t0 = await new Promise((res) => {
-    si.onclick = () => m.cerrar(prep.valor());
+    si.onclick = () => m.cerrar({ ...prep.valor(), hp: hp.valor() });
     const m = modal({ titulo: 'Confirmar turno', ancho: 560, alCerrar: (v) => res(v || null),
       cuerpo: h('div', h('p', h('strong', x.t.paciente?.n || 'El paciente'), ` · ${E.ESTUDIOS[x.t.tipo].corto} · ${E.fechaLarga(x.t.fecha)} a las ${E.hora(x.t.hora)} h.`), lineaMotivos(x.t),
         sinOrden.length ? aviso('aviso', `Falta la orden médica${x.t.ordenMedica ? ` de ${sinOrden.map(nombrePara).join(' y ')}` : ''}.`) : null,
-        prep.el, falta, h('p.ayuda', `Le llega el correo con el ticket, la preparación${tieneColon(x.t.tipo) ? ', la receta' : ''} y el consentimiento.`)),
+        prep.el, hp.el, falta, h('p.ayuda', `Le llega el correo con el ticket, la preparación${tieneColon(x.t.tipo) ? ', la receta' : ''} y el consentimiento.`)),
       acciones: [h('button.btn.btn--suave', { type: 'button', onclick: () => m.cerrar(null) }, 'Volver'), si] });
   });
   if (!t0) return;
   btn.disabled = true;
-  try { await D.confirmarTurno(x.pac, x.id, x.t, ctx.turnos?.[x.pac]); }
+  try { await D.confirmarTurno(x.pac, x.id, { ...x.t, hp: t0.hp }, ctx.turnos?.[x.pac]); }
   catch (e) { console.error(e); toast('No se pudo confirmar. Revisá la conexión.', 'error'); btn.disabled = false; return; }
   toast('Turno confirmado', 'ok');
   const t = { ...t0, estado: 'confirmado' };
   const receta = await dejarReceta(x, t, ctx);
   const u = D.pendientesUnicos(ctx.envios, ctx.turnos).find((y) => y.e.turno === x.id && y.e.tipo === 'turno');
   // Si el médico corrigió los textos a mano se manda lo suyo; si no (o si cambió la preparación), se arma con lo que quedó firme
-  if (u?.e.editado && !t0.distinta) await mandarEnvio(u.id, { ...u.e, ticket: u.e.ticket ? { ...u.e.ticket, estado: E.ESTADOS[E.estadoVisible(t)].nombre } : null }, ctx, u.gemelos, t, receta);
+  if (u?.e.editado && !t0.distinta) await mandarEnvio(u.id, { ...u.e, ...(t.hp ? { secciones: conHp(u.e.secciones, docsDe({ ...x, t }, ctx)) } : {}), ticket: u.e.ticket ? { ...u.e.ticket, estado: E.ESTADOS[E.estadoVisible(t)].nombre } : null }, ctx, u.gemelos, t, receta);
   else { await cerrarEnvios(ctx, x.id); await avisarPaciente({ ...x, t, receta, notas: u ? notasPropias({ docsAprobados: { secciones: u.e.secciones } }) : [] }, ctx, 'turno'); }
 }
 
@@ -1213,11 +1236,14 @@ function cambiarHorario(x, ctx, destino = null) {
   // Viene de arrastrarlo en la agenda: el día y la hora ya están elegidos, falta confirmar
   const soltado = destino && dias.find((d) => d.f === destino.f);
   if (soltado?.libres.length) { st.f = soltado.f; st.libre = soltado.libres.find((l) => l.hora === destino.hora) || null; }
-  const caja = h('div.cambiar-turno');
+  const caja = h('div.cambiar-turno'), cajaH = h('div');
+  let hp = cajaHp(t);
   const motivo = h('input', { type: 'text', maxlength: 200, id: 'cambio-motivo', placeholder: 'Opcional. Ej.: se ordenó la agenda del día' });
   const btn = h('button.btn.btn--primario', { type: 'button', disabled: true }, 'Cambiar y avisar');
   const pintar = () => {
     const sel = dias.find((d) => d.f === st.f);
+    hp = cajaHp({ ...t, fecha: st.f || t.fecha, hp: hp.valor() }); // el plazo de 2 semanas depende del día elegido
+    cajaH.replaceChildren(...[hp.el].filter(Boolean));
     btn.disabled = !st.libre;
     btn.textContent = st.libre ? `Pasar al ${E.fechaCorta(st.f)} ${E.hora(st.libre.hora)} y avisar` : 'Elegí un horario';
     caja.replaceChildren(sel ? h('div',
@@ -1238,7 +1264,7 @@ function cambiarHorario(x, ctx, destino = null) {
     try {
       const t0 = t.estado === 'pedido' ? await definirPrep(x, ctx) : t; // al cambiarlo queda confirmado
       if (!t0) { btn.disabled = false; return; }
-      const nuevo = await D.cambiarTurno(x.pac, x.id, t, { fecha: st.f, ...st.libre }, { motivo: motivo.value, ahora, turnosDelPaciente: ctx.turnos?.[x.pac] });
+      const nuevo = await D.cambiarTurno(x.pac, x.id, { ...t, hp: hp.valor() }, { fecha: st.f, ...st.libre }, { motivo: motivo.value, ahora, turnosDelPaciente: ctx.turnos?.[x.pac] });
       m.cerrar();
       toast(`Turno cambiado al ${E.fechaCorta(nuevo.fecha)} a las ${E.hora(nuevo.hora)}`, 'ok', 6000);
       let receta = null;
@@ -1256,7 +1282,7 @@ function cambiarHorario(x, ctx, destino = null) {
     titulo: 'Cambiar día u hora', ancho: 640,
     cuerpo: h('div', h('p', h('strong', t.paciente?.n || 'Paciente'), ` · ${E.ESTUDIOS[t.tipo].corto} · ${t.estado === 'suspendido' ? 'suspendido, era el' : 'turno actual:'} ${E.fechaLarga(t.fecha)} a las ${E.hora(t.hora)} h.`),
       t.docsAprobados?.editado ? aviso('aviso', 'Habías corregido a mano la documentación de este paciente. Con el horario nuevo se arma otra vez desde tus plantillas; las notas que agregaste se conservan.') : null,
-      caja, h('div.campo', h('label', { for: 'cambio-motivo' }, 'Motivo (lo ve el paciente)'), motivo),
+      caja, cajaH, h('div.campo', h('label', { for: 'cambio-motivo' }, 'Motivo (lo ve el paciente)'), motivo),
       h('p.ayuda', t.estado === 'pedido' ? 'Al cambiarlo, el turno queda confirmado y le llega el correo con el horario nuevo.' : 'Le llega un correo con el horario nuevo y la preparación recalculada.')),
     acciones: [h('button.btn.btn--suave', { type: 'button', onclick: () => m.cerrar() }, 'Volver'), btn],
   });

@@ -22,7 +22,7 @@ import { vistaTratamientoPaciente, vistaTratamientoSugerido } from './tratamient
 import { vistaPrivacidad } from './legal.js';
 import { vistaManual } from './manual.js';
 import { vistaPlan } from './plan.js';
-import { TIPOS_LUMEN, endoscopias, ponerAlDia, tratamientosDe } from '../data/lumen.js';
+import { TIPOS_LUMEN, cuantasEndoscopias, endoscopias, ponerAlDia, tratamientosDe } from '../data/lumen.js';
 import { conLumen } from '../engine/calendario.js';
 import { sumar, traidoDeLumen } from './lumen.js';
 import { recetaNueva } from './recetas.js';
@@ -225,7 +225,7 @@ export function appPaciente(perfil, { onSalir, onBorrado }) {
   /** Las dos opciones principales del portal: descargar estudios o pedir un turno de endoscopia. */
   function puertasPortal(nEst, nNuevos) {
     const prox = Object.values(S.turnos).filter(turnoActivo).sort((a, b) => a.fecha.localeCompare(b.fecha))[0];
-    const nEndo = endoscopias(S.lumen, S.turnos).length;
+    const nEndo = cuantasEndoscopias(endoscopias(S.lumen, S.turnos));
     const op = (id, titulo, texto, extra, cta) => inclinar(h('button.portal-op', { type: 'button', style: estiloSeccion(id), onclick: () => ir(id) },
       h('span.portal-op-ico', icono(SECCIONES[id].icono, { tam: 28 })), h('div', h('strong', titulo), h('p', texto), extra), h('span.portal-op-ir', cta, icono('flechaDer', { tam: 16 }))), 5);
     return h('div.portal-ops',
