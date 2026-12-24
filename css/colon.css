@@ -1,4 +1,4 @@
-/* Portada · bloque «¿Te corresponde una colonoscopia?» (js/views/colon-probalo.js) */
+/* Portada · bloques «¿Te corresponde una colonoscopia / una endoscopia alta?» (js/views/probalo-base.js) */
 .colon-probalo { --c1: #ec4899; --c2: #f97316; margin-top: clamp(18px, 2.5vw, 30px); }
 .colon-probalo .probalo-grid { align-items: start; }
 .colon-probalo .probalo-resultado { position: sticky; top: 84px; }
@@ -14,5 +14,30 @@
 .colon-motivos li::before { content: ''; position: absolute; left: 13px; top: 16px; width: 9px; height: 9px; border-radius: 50%; background: linear-gradient(135deg, var(--c1), var(--c2)); }
 .colon-aviso { display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: 12.5px; color: var(--text-3); line-height: 1.45; }
 .colon-aviso .ico { flex: none; margin-top: 2px; }
-@media (max-width: 860px) { .colon-probalo .probalo-resultado { position: static; } }
+
 .colon-probalo .medidor-valor { font-size: 34px; }
+
+/* La endoscopia alta: mismo bloque, otro acento para distinguirlos de un vistazo */
+.veda-probalo { --c1: #0891b2; --c2: #6366f1; }
+.colon-probalo .seg-op label { min-height: 44px; }
+.colon-probalo .interruptor { min-height: 44px; }
+/* Una palabra larga («Colonoscopia») no puede ensanchar la portada en celulares chicos */
+.colon-probalo .probalo-grid > * { min-width: 0; }
+.colon-probalo .probalo-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 420px) { .colon-probalo .probalo-kpis { grid-template-columns: minmax(0, 1fr); } }
+.demo-accesos .btn { white-space: normal; max-width: 100%; }
+/* Resultado a la vista mientras se contesta, cuando el medidor queda abajo (una columna) */
+.colon-mini { display: none; }
+@media (max-width: 1000px) {
+  .colon-probalo .probalo-resultado { position: static; scroll-margin-top: 84px; }
+  .colon-izq { min-width: 0; }
+  .colon-mini { margin-top: 18px; position: sticky; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 5; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 14px; border-radius: 18px; border: 2px solid var(--cat, var(--line)); background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; box-shadow: var(--shadow-2); }
+  .colon-mini-punto { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--cat); }
+  .colon-mini-txt { flex: 1; min-width: 0; display: grid; gap: 1px; line-height: 1.25; }
+  .colon-mini-txt strong { font-size: 14.5px; }
+  .colon-mini-txt small { font-size: 13px; color: var(--text-2); }
+  .colon-mini-ver { flex: none; font-size: 14px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+}
+/* Con overflow:hidden la portada no dejaba «pegar» nada al deslizar: ni el medidor en la computadora
+   ni la barra del resultado en el celular. clip recorta igual, sin ese efecto (los navegadores viejos siguen como antes). */
+.acceso { overflow: clip; }

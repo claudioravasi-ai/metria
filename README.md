@@ -23,6 +23,7 @@ Producción: ver [INSTALAR.md](INSTALAR.md).
 | Módulo | Contenido | Fuente |
 |---|---|---|
 | `riesgo.js` | Preguntas de salud y riesgo del paciente (verde, amarilla, naranja, roja) con ASA orientativa, interconsultas, estudios y recaudos. «No lo sé» nunca cuenta como «no» | ASA 2020, ESGE/ESGENA 2015, BSG/ESGE 2021, AHA/ACC 2024, GLP-1 multisociedad 2024, STOP-BANG |
+| `colon.js` · `veda.js` | Portada, sin registrarse: «¿te corresponde una colonoscopia / una endoscopia alta?». No guardan nada | Protocolo HRU 24-12-2026 (borrador), USPSTF 2021, USMSTF, ACG 2021/2022, ESGE, MAPS III 2025, Baveno VI, NCCN 2025. Agregados fuera del protocolo: dolor de estómago (ACG 2017) y familiar con cáncer gástrico (AGA 2025) |
 | `prioridad.js` | Qué tan pronto hacer el estudio: síntomas (según la orden, si el médico los confirmó) y lo que informa LUMEN | NICE NG12 |
 | `anthro.js` | IMC (OMS), TMB Mifflin-St Jeor / Harris-Benedict / Katch-McArdle, GET por actividad, % de grasa CUN-BAE y RFM, cintura/talla, cintura/cadera, cintura ALAD, superficie corporal, proteínas | Publicaciones originales de cada fórmula |
 | `labs.js` | CKD-EPI 2021 sin raza, KDIGO, LDL Sampson/NIH y Friedewald, no-HDL, HOMA-IR, TyG, TG/HDL, FIB-4, Lp(a), estado glucémico ADA | Inker NEJM 2021, Sampson JAMA Cardiol 2020, ADA 2026 |
