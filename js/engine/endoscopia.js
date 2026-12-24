@@ -53,6 +53,8 @@ export const MOTIVOS = [
   ['digestivo', 'Dificultad para tragar o vómitos'],
   ['anemia', 'Anemia o falta de hierro'],
   ['sangrado', 'Sangrado digestivo o materia fecal oscura'],
+  ['sangreOculta', 'Test de sangre oculta en materia fecal positivo'],
+  ['peso', 'Bajé de peso sin proponérmelo'],
   ['habito', 'Cambio del ritmo intestinal'],
   ['polipos', 'Seguimiento de pólipos o estudio anterior'],
   ['otro', 'Otro motivo'],
@@ -197,9 +199,20 @@ export function cuposDe(dia) {
   return out;
 }
 
+/** Cupos de la grilla que están tomados, también cuando el turno se dio con otro horario o duración (la fecha se volvió a abrir distinta). */
+export function cuposTomados(dia, ocupados = {}) {
+  const paso = Math.max(10, +dia?.minutos || 30), llaves = Object.keys(ocupados || {}).filter((k) => ocupados[k]);
+  return cuposDe(dia).filter((c) => ocupados?.[c] || llaves.some((k) => Math.abs(aMin(k) - aMin(c)) < paso));
+}
+/** Horarios que figuran tomados pero ya no tienen un turno vivo ese día (24-12-2026: salía «1 de 8» y el turno no estaba). */
+export function cuposSueltos(ocupados = {}, fecha, turnos = {}) {
+  const vivos = new Set(Object.values(turnos || {}).flatMap((l) => Object.entries(l || {})).filter(([, t]) => t?.fecha === fecha && !['cancelado', 'suspendido'].includes(t.estado)).map(([id]) => id));
+  return Object.entries(ocupados || {}).filter(([, id]) => id && !vivos.has(id)).map(([k]) => k).sort();
+}
+
 /** Horarios libres para un estudio en una fecha: cada opción trae la lista de cupos que ocupa. */
 export function horariosLibres(dia, ocupados = {}, tipo, { ahora = Date.now(), fecha, margen = 120 } = {}) {
-  const cupos = cuposDe(dia);
+  const cupos = cuposDe(dia), tomados = new Set(cuposTomados(dia, ocupados));
   const n = ESTUDIOS[tipo]?.cupos || 1;
   const hoy = diaISO(ahora);
   const minAhora = new Date(ahora).getHours() * 60 + new Date(ahora).getMinutes();
@@ -208,7 +221,7 @@ export function horariosLibres(dia, ocupados = {}, tipo, { ahora = Date.now(), f
     const tramo = cupos.slice(i, i + n);
     // los cupos tienen que ser seguidos (sin huecos) y estar libres
     const seguidos = tramo.every((c, k) => !k || aMin(c) - aMin(tramo[k - 1]) === Math.max(10, +dia.minutos || 30));
-    if (!seguidos || tramo.some((c) => ocupados?.[c])) continue;
+    if (!seguidos || tramo.some((c) => tomados.has(c))) continue;
     if (fecha === hoy && aMin(tramo[0]) <= minAhora + margen) continue; // el paciente no reserva con menos de 2 h; el médico sí puede (margen 0)
     out.push({ hora: tramo[0], cupos: tramo });
   }

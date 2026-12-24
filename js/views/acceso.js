@@ -80,7 +80,7 @@ function vitrina() {
   const perfiles = [
     { nombre: 'Laura, 46', estudio: 'VEDA', fecha: 'Lun 19 oct', hora: '08:00', codigo: 'MTR-7K2P-Q4XD', control: 'VEDA en 3 años', motivo: 'Barrett sin displasia (ESGE 2023)', anio: 3 },
     { nombre: 'Roberto, 60', estudio: 'VEDA + VCC', fecha: 'Mié 21 oct', hora: '09:30', codigo: 'MTR-3HB8-ZT6M', control: 'Colonoscopia en 3 años', motivo: 'Adenoma ≥ 10 mm (ESGE 2020)', anio: 3 },
-    { nombre: 'Sofía, 52', estudio: 'VCC', fecha: 'Vie 23 oct', hora: '10:00', codigo: 'MTR-9WQ3-LC2F', control: 'Colonoscopia en 5 años', motivo: 'Rastreo: colonoscopia normal', anio: 5 },
+    { nombre: 'Sofía, 52', estudio: 'VCC', fecha: 'Vie 23 oct', hora: '10:00', codigo: 'MTR-9WQ3-LC2F', control: 'Colonoscopia en 10 años', motivo: 'Rastreo: colonoscopia normal', anio: 10 },
   ];
   const nombre = h('strong', '');
   const estudio = h('strong'), cuando = h('span'), codigo = h('span.vit-codigo');
@@ -182,9 +182,9 @@ export function portada() {
     h('section.hero-portada',
       h('div.hero-izq',
         h('div.portada-logo', logo('grande')),
-        h('span.portada-etiqueta', icono('chispa', { tam: 14 }), 'Motor clínico en tiempo real'),
+        h('span.portada-etiqueta', icono('chispa', { tam: 14 }), 'Motor endoscópico en tiempo real'),
         h('h1', 'Tu salud digestiva, ', h('br.solo-ancho'), rotador),
-        h('p.hero-bajada', 'Turnos de endoscopia, tus controles de VEDA y colonoscopia en un calendario a 10 años y tus estudios médicos. Y como complemento, metabolismo y corazón.'),
+        h('p.hero-bajada', 'Turnos de endoscopia, tus controles de VEDA y colonoscopia en un calendario a 10 años y tus estudios médicos.'),
         h('div.hero-cta',
           h('button.btn.btn--primario.btn--grande.btn--brillo', { type: 'button', onclick: () => ingresoPaciente() }, icono('usuario', { tam: 18 }), 'Soy paciente'),
           h('button.btn.btn--vidrio.btn--grande', { type: 'button', onclick: () => ingresoProfesional() }, icono('estetoscopio', { tam: 18 }), 'Soy profesional'),
@@ -194,12 +194,12 @@ export function portada() {
       ecg({ clase: 'hero-ecg' })),
     h('section.cifras', datoContado(4, '', 'pasos para tu turno'), datoContado(10, ' años', 'de calendario de controles'), datoContado(3, '', 'requisitos del prequirúrgico'), datoContado(72, ' h', 'y tus estudios se borran')),
     probaloColon(),
-    probalo(),
+    CONFIG.complementos ? probalo() : null,
     h('section.funciones-sec',
       h('div.seccion-titulo', { 'data-revelar': '' }, h('span.portada-etiqueta', icono('estrella', { tam: 14 }), 'Todo en un lugar'), h('h2', 'Tu salud digestiva primero')),
       h('div.funciones', ...funciones.map(tarjeta)),
-      h('p.funciones-sub', { 'data-revelar': '' }, 'Y como complemento, para cuidarte también por fuera de lo digestivo'),
-      h('div.funciones.funciones--extra', ...complementos.map(tarjeta))),
+      CONFIG.complementos ? h('p.funciones-sub', { 'data-revelar': '' }, 'Y como complemento, para cuidarte también por fuera de lo digestivo') : null,
+      CONFIG.complementos ? h('div.funciones.funciones--extra', ...complementos.map(tarjeta)) : null),
     h('section.puertas-sec',
       h('div.seccion-titulo', { 'data-revelar': '' }, h('h2', '¿Cómo querés entrar?')),
       h('div.puertas',

@@ -55,7 +55,9 @@ export function motivosContra(prep, datos = {}, edad = null) {
   const si = (c, t) => { if (c) m.push(t); };
   const os = ostomiaDe(datos);
   if (prep === 'peg4') { si(e != null && e < 9, 'menor de 9 años: la dosis va por peso'); return m; }
+  const duda = (k) => datos.resp?.[k] === 'nose'; // «No lo sé» no cuenta como «no»
   si(a.renal, 'enfermedad renal'); si(a.corazon, 'enfermedad del corazón'); si(a.cirrosis, 'cirrosis o ascitis'); si(a.embarazo, 'embarazo posible o en curso');
+  si(duda('renal'), 'no sabe si tiene enfermedad renal'); si(duda('corazon'), 'no sabe si tiene enfermedad del corazón'); si(duda('cirrosis'), 'no sabe si tiene cirrosis'); si(duda('embarazo'), 'no sabe si está embarazada');
   si(os, minus(OSTOMIAS[os]?.corto)); si(a.prepMala, 'una preparación anterior no alcanzó');
   if (prep === 'peg1') { // de 1 litro: limpia bien a menos personas y mueve más sales
     si(a.constipacion, 'constipación: con 1 litro puede no alcanzar'); si(a.eii, 'Crohn o colitis ulcerosa'); si(e != null && e > 70, `${e} años`);

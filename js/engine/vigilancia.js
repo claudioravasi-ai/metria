@@ -24,10 +24,10 @@ export const CATEGORIAS = CAT;
    proximo: tipo del próximo estudio cuando no es el mismo (p. ej. rectoscopia → colonoscopia). */
 const r = (riesgo, meses, texto, guia, extra = {}) => ({ riesgo, meses, texto, guia, ...extra });
 
-/** Rastreo de colon después de una colonoscopia sin hallazgos de riesgo: criterio del consultorio
- *  (decisión de CLAU, 17-10-2026) = 5 años. ESGE 2020 y USMSTF indican 10 años. */
-export const RASTREO_COLON_MESES = 60;
-const RASTREO_TXT = 'a los 5 años (criterio del consultorio; ESGE 2020 indica 10 años)';
+/** Rastreo de colon después de una colonoscopia sin hallazgos de riesgo: 10 años
+ *  (ESGE 2020 y USMSTF 2020), igual que LUMEN. Desde el 24-12-2026 las dos apps usan el mismo plazo (antes acá eran 5). */
+export const RASTREO_COLON_MESES = 120;
+const RASTREO_TXT = 'a los 10 años (ESGE 2020)';
 
 /** Endoscopia alta. a: datos del informe; edad en años. */
 export function evaluarAlta(a = {}, { edad } = {}) {

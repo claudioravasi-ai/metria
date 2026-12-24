@@ -5,9 +5,10 @@
    - Síntomas de alarma → derivación urgente (NICE NG12 y BSG:
      sangrado rectal, anemia ferropénica, disfagia o vómitos
      persistentes: estudio dentro de las 2 semanas).
-   - Lesión sospechosa o conducta inmediata en el informe.
-   - Vigilancia según el último informe (ESGE 2020 colon, ESGE 2023
-     Barrett, MAPS III 2025 estómago): vencida o próxima.
+   - Hallazgos: si el informe de LUMEN pide actuar pronto, urgente. Y la
+     próxima VEDA o VCC, con el plazo que LUMEN escribió en el informe:
+     acá no se vuelve a calcular, para que las dos apps digan lo mismo.
+   - El riesgo del PACIENTE es otra cosa: está en engine/riesgo.js.
    - Rastreo de cáncer colorrectal 50-75 años sin colonoscopia
      registrada (Programa Nacional de Argentina y ESGE; USMSTF desde 45).
    ============================================================ */
@@ -31,7 +32,7 @@ const sumarMeses = (f, m) => { const d = new Date(`${f}T12:00:00`); d.setMonth(d
 /**
  * lumen: endoscopías sumadas desde LUMEN · controles: los de su seguimiento (acá se usan los que informó LUMEN)
  * fila: fila del índice ({ nac }) · turnos: { id: turno } del paciente · espera: entrada de la lista de espera
- * Devuelve { nivel, motivos[], riesgo (del último informe), proximo { fecha, que }, activo (turno vigente) }
+ * Devuelve { nivel, motivos[], proximos [{ fecha, que }] (VEDA y VCC), activo (turno vigente) }
  */
 export function prioridadPaciente({ fila = {}, turnos = {}, espera = null, lumen = {}, controles = {}, ahora = Date.now() }) {
   const lista = Object.values(turnos || {}).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
@@ -42,40 +43,44 @@ export function prioridadPaciente({ fila = {}, turnos = {}, espera = null, lumen
   let nivel = 0;
   const subir = (n, m) => { if (!nivel || n < nivel) nivel = n; motivos.push({ n, m }); };
 
-  // 1) Síntomas de alarma en un pedido que todavía no se estudió
-  const pendientes = lista.filter((t) => t.estado !== 'realizado' && t.estado !== 'cancelado');
-  for (const t of pendientes) {
-    const al = motivosDe(t.datos).map((k) => ALARMA[k]).filter(Boolean).join(' y ');
-    if (al) subir(1, `${al.includes(' y ') ? 'Síntomas' : 'Síntoma'} de alarma: ${al} (NICE/BSG: estudio dentro de las 2 semanas)`);
+  // 1) Síntomas del pedido que todavía no se estudió. Si el médico los corrigió con la orden a la vista, valen esos
+  for (const t of lista.filter((x) => x.estado !== 'realizado' && x.estado !== 'cancelado')) {
+    const m = motivosDe(t.datos), segun = t.datos?.motivoOrden ? 'según la orden médica' : 'según el paciente';
+    const al = m.map((k) => ALARMA[k]).filter(Boolean);
+    if (m.includes('peso') && m.includes('acidez') && edad >= 55) al.push('baja de peso con acidez o dolor de estómago desde los 55 años');
+    if (al.length) subir(1, `${al.length > 1 ? 'Síntomas' : 'Síntoma'} de alarma ${segun}: ${al.join(' y ')} (NICE NG12: estudio dentro de las 2 semanas)`);
+    if (m.includes('sangreOculta')) subir(2, `Test de sangre oculta positivo ${segun}: colonoscopía sin demora`);
+    if (m.includes('peso') && !(m.includes('acidez') && edad >= 55)) subir(2, `Baja de peso sin explicación ${segun}`);
+    if (m.includes('habito')) subir(3, `Cambio del ritmo intestinal ${segun}: pedir sangre oculta en materia fecal ayuda a ordenar la urgencia (NICE NG12)`);
   }
 
-  // 2) Último informe: lesión sospechosa y vigilancia
+  // 2) Hallazgos: lo que dice el informe. LUMEN manda; los informes viejos cargados en METRIA valen solo si no hay uno de LUMEN posterior
+  const proximos = {}, anotar = (parte, fecha, que) => { const p = parte === 'rsc' ? 'baja' : parte; if (!proximos[p] || fecha < proximos[p].fecha) proximos[p] = { fecha, que }; };
+  const estL = Object.values(lumen || {}).filter((x) => x?.fecha).sort((a, b) => b.fecha.localeCompare(a.fecha)), hechoDespues = (f) => lista.some((t) => t.estado === 'realizado' && t.fecha > f) || estL.some((x) => x.fecha > f);
+  for (const x of estL) if (x.urgente && !hechoDespues(x.fecha)) subir(1, `${ESTUDIOS[x.tipo]?.corto || 'Endoscopía'} del ${fechaCorta(x.fecha)}: el informe de LUMEN pide actuar pronto`);
   const hechos = lista.filter((t) => t.informe?.resultado).sort((a, b) => b.fecha.localeCompare(a.fecha));
   const ultimo = hechos[0];
-  let riesgo = null, proximo = null;
-  const deLumen = Object.entries(lumen || {}).flatMap(([, x]) => Object.keys(x?.control || {}).map((t) => ({ parte: t === 'veda' ? 'alta' : 'baja', fecha: x.fecha })));
+  const deLumen = estL.flatMap((x) => Object.keys(x.control || {}).map((t) => ({ parte: t === 'veda' ? 'alta' : 'baja', fecha: x.fecha })));
   const yaInformado = (p, f) => deLumen.some((x) => x.parte === (p === 'rsc' ? 'baja' : p) && x.fecha >= f);
   if (ultimo) {
     const res = ultimo.informe.resultado;
-    riesgo = res.riesgo;
     for (const p of res.partes || []) {
       if (!Number.isFinite(p.meses) || yaInformado(p.id, ultimo.fecha)) continue;
       const fecha = p.fecha || sumarMeses(ultimo.fecha, p.meses);
-      if (!proximo || fecha < proximo.fecha) proximo = { fecha, que: p.nombre };
+      if (p.meses > 0) anotar(p.id, fecha, p.id === 'alta' ? 'VEDA' : 'VCC');
       if (p.meses === 0) { subir(1, `${p.nombre}: conducta inmediata según el informe (${ultimo.fecha ? fechaCorta(ultimo.fecha) : ''})`); continue; }
       const dias = (new Date(`${fecha}T12:00:00`) - ahora) / DIA;
       const alto = ['alto', 'muy-alto'].includes(p.riesgo);
-      if (dias < 0) subir(alto ? 2 : 3, `${p.nombre}: control VENCIDO desde el ${fechaCorta(fecha)} (riesgo ${alto ? 'alto' : 'bajo/intermedio'})`);
-      else if (dias <= 90 && alto) subir(2, `${p.nombre}: control de riesgo alto el ${fechaCorta(fecha)}`);
+      if (dias < 0) subir(alto ? 2 : 3, `${p.nombre}: control VENCIDO desde el ${fechaCorta(fecha)}`);
+      else if (dias <= 90 && alto) subir(2, `${p.nombre}: control el ${fechaCorta(fecha)}`);
       else if (dias <= 365) subir(3, `${p.nombre}: control el ${fechaCorta(fecha)}`);
     }
     if (res.provisorio) motivos.push({ n: 9, m: 'Falta cargar la anatomía patológica (resultado provisorio)' });
   }
-
   for (const c of Object.values(controles || {})) {
     if (!c.lumen || !['provisorio', 'definitivo'].includes(c.estado)) continue;
     const fecha = c.ajuste?.fecha || c.fecha, dias = (new Date(`${fecha}T12:00:00`) - ahora) / DIA, corto = c.intervalo <= 12, que = ESTUDIOS[c.tipo].corto;
-    if (!proximo || fecha < proximo.fecha) proximo = { fecha, que };
+    anotar(c.parte, fecha, que);
     if (dias < 0) subir(corto ? 2 : 3, `${que}: control VENCIDO desde el ${fechaCorta(fecha)} (informe de LUMEN)`);
     else if (dias <= 90 && corto) subir(2, `${que}: control el ${fechaCorta(fecha)} (informe de LUMEN)`);
     else if (dias <= 365) subir(3, `${que}: control el ${fechaCorta(fecha)} (informe de LUMEN)`);
@@ -89,5 +94,5 @@ export function prioridadPaciente({ fila = {}, turnos = {}, espera = null, lumen
   if (espera) motivos.push({ n: 9, m: `En lista de espera para ${ESTUDIOS[espera.tipo]?.corto || espera.tipo}` });
   if (activo) motivos.push({ n: 9, m: `Turno ${ESTUDIOS[activo.tipo].corto} el ${fechaCorta(activo.fecha)}` });
 
-  return { nivel, motivos: motivos.sort((a, b) => a.n - b.n).map((x) => x.m), riesgo, proximo, activo, edad, hoy };
+  return { nivel, motivos: motivos.sort((a, b) => a.n - b.n).map((x) => x.m), proximos: ['alta', 'baja'].map((k) => proximos[k]).filter(Boolean), activo, edad, hoy };
 }

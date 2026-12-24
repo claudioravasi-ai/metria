@@ -22,14 +22,18 @@ import * as DE from '../data/endoscopia.js';
 import { ESTUDIOS, fechaCorta, hora as horaTurno } from '../engine/endoscopia.js';
 import { bandeja as bandejaSeg, todosConLumen } from '../engine/calendario.js';
 import { prioridadPaciente, NIVELES } from '../engine/prioridad.js';
-import { CATEGORIAS as RIESGO_ENDO } from '../engine/vigilancia.js';
+import { LUCES, completitud, evaluarRiesgo, resumenRiesgo } from '../engine/riesgo.js';
+import { luz, luzFila, panelRiesgo } from './riesgo.js';
 import { campo, segmentado } from '../ui/campos.js';
 import { marco, barraDemo, ambiente } from './shell.js';
 import { inclinar } from '../ui/efectos.js';
 import { seccionMetabolismo, seccionCuerpo, seccionCorazon, seccionLaboratorio } from './secciones.js';
-import { formularioDatos } from './datos-form.js';
+import { fichaDatos } from './datos-form.js';
+import { riesgoCon, prioridadCon, CAMPOS_PRIORIDAD } from '../data/textos.js';
+import { pieTextos } from './textos.js';
 import { panelEstudiosMedico } from './estudios.js';
-import { panelTratamientoMedico } from './tratamiento.js';
+import { tratamientosDe } from '../data/lumen.js';
+import { panelTratamientoMedico, vistaTratamientoSugerido } from './tratamiento.js';
 import { vistaManual } from './manual.js';
 import { vistaPlan } from './plan.js';
 import { imprimirInforme } from './informe.js';
@@ -41,8 +45,9 @@ const RIESGO = { 'muy-alto': ['Muy alto', 'peligro'], alto: ['Alto', 'peligro'],
 const PESTANAS = [
   ['resumen', 'Resumen', 'grafico', 'panel'], ['datos', 'Datos', 'datos', 'datos'], ['estudios', 'Estudios', 'carpeta', 'estudios'], ['recetas', 'Recetas', 'archivo', 'endoscopia'], ['notas', 'Notas', 'editar', 'ayuda'],
   ['metabolismo', 'Metabolismo', 'llama', 'metabolismo'], ['cuerpo', 'Cuerpo', 'cuerpo', 'cuerpo'], ['corazon', 'Corazón', 'corazon', 'corazon'], ['laboratorio', 'Laboratorio', 'matraz', 'laboratorio'],
-  ['tratamiento', 'Tratamiento', 'jeringa', 'tratamiento'], ['plan', 'Plan integral', 'objetivo', 'plan'], ['accesos', 'Accesos', 'ojo', 'privacidad'],
+  ['tratamiento', 'Tratamiento sugerido', 'pildora', 'tratamiento'], ['plan', 'Plan integral', 'objetivo', 'plan'], ['accesos', 'Accesos', 'ojo', 'privacidad'],
 ];
+const EXTRAS = ['metabolismo', 'cuerpo', 'corazon', 'laboratorio', 'plan'];
 
 export function appMedico(perfil, { onSalir }) {
   const B = backend();
@@ -88,6 +93,7 @@ export function appMedico(perfil, { onSalir }) {
   bajas.push(B.escuchar('endoConfig', (v) => { S.endo.config = v; endoVivo(); }));
   bajas.push(B.escucharDesde('agendaEndo', hoyISO(B.ahora()), (v) => { S.endo.agenda = v || {}; endoVivo(); }));
   bajas.push(B.escucharDesde('ocupacionEndo', hoyISO(B.ahora()), (v) => { S.endo.ocupacion = v || {}; endoVivo(); }));
+  bajas.push(B.escuchar('textosMedico', (v) => { S.textos = v || {}; S.endo.textos = S.textos; programar(); }));
   bajas.push(B.escuchar('enviosEndo', (v) => { S.endo.envios = v || {}; endoVivo(); }));
   bajas.push(B.escuchar('esperaEndo', (v) => { S.endo.esperas = v || {}; endoVivo(); }));
   bajas.push(B.escuchar('turnosEndo', (v) => { S.endo.turnos = v || {}; endoVivo(); }));
@@ -129,7 +135,8 @@ export function appMedico(perfil, { onSalir }) {
       programar();
     }));
     bajasFicha.push(B.escuchar(`estudios/${uid}`, (v) => { F.estudios = v || {}; if (ruta().tab !== 'datos') programar(); }));
-    bajasFicha.push(B.escuchar(`estudiosLumen/${uid}`, (v) => { F.lumen = v || {}; if (ruta().tab === 'estudios') programar(); }));
+    bajasFicha.push(B.escuchar(`estudiosLumen/${uid}`, (v) => { F.lumen = v || {}; if (['estudios', 'tratamiento', 'resumen'].includes(ruta().tab)) programar(); }));
+    bajasFicha.push(B.escuchar(`tratamientoMedico/${uid}`, (v) => { F.ttoMedico = v || {}; if (ruta().tab === 'tratamiento') programar(); }));
     bajasFicha.push(B.escuchar(`turnosEndo/${uid}`, (v) => { F.turnos = v || {}; if (ruta().tab === 'estudios') programar(); }));
     bajasFicha.push(B.escuchar(`auditoria/${uid}`, (v) => { F.auditoria = v || {}; if (ruta().tab === 'accesos') programar(); }));
     bajasFicha.push(B.escuchar(`verificados/${uid}`, (v) => { F.verif = v; if (ruta().tab !== 'datos') programar(); }));
@@ -185,9 +192,15 @@ export function appMedico(perfil, { onSalir }) {
 
   /* ---------- Prioridad endoscópica (criterios publicados; ver engine/prioridad.js) ---------- */
   const prioridades = () => Object.fromEntries(Object.entries(S.indice).map(([uid, fila]) => [uid,
-    prioridadPaciente({ fila, turnos: S.endo.turnos?.[uid], espera: S.endo.esperas?.[uid], lumen: S.lumen?.[uid], controles: S.seguimiento?.[uid]?.controles, ahora: B.ahora() })]));
+    prioridadCon(prioridadPaciente({ fila, turnos: S.endo.turnos?.[uid], espera: S.endo.esperas?.[uid], lumen: S.lumen?.[uid], controles: S.seguimiento?.[uid]?.controles, ahora: B.ahora() }), S.textos?.[uid]?.prioridad)]));
   const chipPrioridad = (pr) => (pr.nivel ? chip(NIVELES[pr.nivel].corto, NIVELES[pr.nivel].tono, 'endoscopio') : null);
-  const chipRiesgo = (pr) => (pr.riesgo ? chip(RIESGO_ENDO[pr.riesgo].nombre, RIESGO_ENDO[pr.riesgo].tono, 'escudo') : null);
+  /** Riesgo del paciente (no de sus hallazgos): el de su ficha; si todavía no la completó, el de lo que puso en su último turno. */
+  const riesgoDe = (uid) => {
+    const p = S.indice[uid] || {};
+    if (p.re?.n) return p.re;
+    const t = Object.values(S.endo.turnos?.[uid] || {}).filter((x) => x.datos).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''))[0];
+    return t ? resumenRiesgo(t.datos, { edad: calcEdad(p.nac, new Date(B.ahora())), sexo: p.sx }) : { n: 0 };
+  };
 
   /* ---------- Panel ---------- */
   function vistaPanel() {
@@ -195,9 +208,9 @@ export function appMedico(perfil, { onSalir }) {
     const cuenta = (f) => filas.filter(f).length;
     const PR = prioridades();
     filas.forEach((p) => { p._prio = null; });
-    Object.entries(S.indice).forEach(([uid, p]) => { p._prio = String(PR[uid]?.nivel ?? 0); p._riesgoEndo = PR[uid]?.riesgo || 'sin'; });
+    Object.entries(S.indice).forEach(([uid, p]) => { p._prio = String(PR[uid]?.nivel ?? 0); p._riesgo = String(riesgoDe(uid).n); });
     const urgentes = cuenta((p) => ['1', '2'].includes(p._prio));
-    const altos = cuenta((p) => ['alto', 'muy-alto'].includes(p._riesgoEndo));
+    const altos = cuenta((p) => +p._riesgo >= 3);
     const pend = Object.entries(S.solicitudes).flatMap(([uid, s]) => Object.entries(s || {}).filter(([, x]) => x.estado === 'pendiente').map(([id, x]) => ({ uid, id, ...x })));
     const kpi = (id, t, v, sub, onclick) => inclinar(h('button.kpi-tile', { type: 'button', style: estiloSeccion(id), onclick },
       h('span.tile-ico', icono(SECCIONES[id].icono, { tam: 20 })), h('small', t), h('strong.num', String(v)), h('em', sub)), 5);
@@ -227,12 +240,13 @@ export function appMedico(perfil, { onSalir }) {
       h('div.kpis',
         kpi('pacientes', 'Pacientes', filas.length, 'registrados', () => ir('pacientes')),
         kpi('endoscopia', 'Prioridad urgente o alta', urgentes, 'VEDA / VCC pendientes', () => { S.filtro = 'prioridad'; ir('pacientes'); }),
-        kpi('estudios', 'Riesgo endoscópico alto', altos, 'según el último informe', () => { S.filtro = 'riesgoEndo'; ir('pacientes'); }),
+        kpi('estudios', 'Riesgo endoscópico alto', altos, 'por la salud del paciente', () => { S.filtro = 'riesgo'; ir('pacientes'); }),
         kpi('privacidad', 'Pedidos de pacientes', pend.length, 'acceso, rectificación, baja', () => [...document.querySelectorAll('.card-cab h3')].find((x) => x.textContent.startsWith('Pedidos de los pacientes'))?.closest('.card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))),
       h('div.grid-2',
         tarjeta('Prioridad endoscópica', { icono: 'endoscopio', seccion: 'endoscopia' }, dist('_prio', ['1', '2', '3', '0'],
           { 1: 'Urgente (≤ 2 sem.)', 2: 'Alta (≤ 6 sem.)', 3: 'Programada (≤ 1 año)', 0: 'Sin prioridad' },
           { 1: '#be123c', 2: '#f97316', 3: '#eab308', 0: '#94a3b8' })),
+        tarjeta('Riesgo del paciente', { icono: 'escudo', seccion: 'endoscopia' }, dist('_riesgo', ['4', '3', '2', '1', '0'], Object.fromEntries(Object.entries(LUCES).map(([k, l]) => [k, l.nombre])), Object.fromEntries(Object.entries(LUCES).map(([k, l]) => [k, l.color])))),
         tarjeta('Próximos turnos confirmados', { icono: 'ticket', seccion: 'endoscopia' },
           proximos.length ? h('ul.lista', ...proximos.map((t) => h('li', h('strong', `${fechaCorta(t.fecha)} · ${horaTurno(t.hora)} h`), ` — ${t.paciente?.n || 'Paciente'} · ${ESTUDIOS[t.tipo].corto}`))) : h('p.ayuda', 'No hay turnos confirmados desde hoy.'))),
       tarjeta('Pedidos de los pacientes (Ley 25.326)', { icono: 'escudo', seccion: 'privacidad' },
@@ -250,13 +264,13 @@ export function appMedico(perfil, { onSalir }) {
   function vistaPacientes() {
     const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
     const lista = h('div.lista-pacientes');
-    const filtros = [['prioridad', 'Por prioridad endoscópica'], ['riesgoEndo', 'Riesgo endoscópico alto'], ['todos', 'Todos (A-Z)'], ['incompletos', 'Ficha incompleta']];
+    const filtros = [['prioridad', 'Por prioridad endoscópica'], ['riesgo', 'Por riesgo del paciente'], ['todos', 'Todos (A-Z)'], ['incompletos', 'Ficha incompleta']];
     const PR = prioridades();
     const pintar = () => {
       const q = norm(S.busqueda);
       const filas = Object.entries(S.indice)
         .filter(([, p]) => !q || norm(p.n).includes(q) || (p.d3 && p.d3 === q.replace(/\D/g, '').slice(-3) && q.replace(/\D/g, '').length === 3))
-        .filter(([uid, p]) => ['todos', 'prioridad'].includes(S.filtro) || (S.filtro === 'riesgoEndo' && ['alto', 'muy-alto'].includes(PR[uid]?.riesgo)) || (S.filtro === 'incompletos' && (p.completo ?? 0) < 60))
+        .filter(([uid, p]) => ['todos', 'prioridad', 'riesgo'].includes(S.filtro) || (S.filtro === 'incompletos' && (p.completo ?? 0) < 100))
         .sort((a, b) => a[1].n.localeCompare(b[1].n, 'es'));
       const fila = ([uid, p]) => {
         const e = calcEdad(p.nac, new Date(B.ahora()));
@@ -266,18 +280,25 @@ export function appMedico(perfil, { onSalir }) {
           h('div.pac-nombre', h('strong', p.n), h('small', `${e ?? '—'} años · ${p.sx === 'M' ? 'Varón' : 'Mujer'} · DNI ${dniMascara(p.d3)}`)),
           h('div.pac-datos',
             h('span.pac-dato', h('small', 'IMC'), h('strong.num', p.imc ? fmt(p.imc, 1) : '—')),
-            chipPrioridad(pr), chipRiesgo(pr),
-            pr.proximo ? h('small.pac-prox', `Próx.: ${new Date(`${pr.proximo.fecha}T12:00:00`).toLocaleDateString('es-AR', { month: 'short', year: 'numeric' })}`) : null,
-            h('span.pac-comp', { title: 'Ficha completa' }, h('i', { style: { width: `${p.completo ?? 0}%` } }))),
+            luzFila(riesgoDe(uid)), chipPrioridad(pr),
+            pr.proximos?.length ? h('small.pac-prox', 'Próxima ', pr.proximos.map((x) => `${x.que}: ${new Date(`${x.fecha}T12:00:00`).toLocaleDateString('es-AR', { month: 'short', year: 'numeric' })}`).join(' · ')) : null,
+            h('span.pac-comp', { title: `Datos para el estudio: ${p.completo ?? 0} %` }, h('i', { style: { width: `${p.completo ?? 0}%` } }))),
           icono('chevron', { tam: 18, clase: 'pac-ir' }),
           S.filtro === 'prioridad' && pr.motivos?.length ? h('ul.pac-motivos', ...pr.motivos.slice(0, 3).map((m) => h('li', m))) : null);
       };
+      if (S.filtro === 'riesgo' && filas.length) {
+        const grupos = [4, 3, 2, 1, 0].map((n) => ({ n, filas: filas.filter(([uid]) => riesgoDe(uid).n === n) })).filter((g) => g.filas.length);
+        lista.replaceChildren(...grupos.map((g) => h('section.grupo-prio', { style: { '--c1': LUCES[g.n].color, '--c2': LUCES[g.n].color } },
+          h('header.grupo-prio-cab', h('strong', luz(g.n)), h('small', LUCES[g.n].que), h('span.num', String(g.filas.length))), ...g.filas.map(fila))),
+        h('p.ayuda.criterios-prio', 'Riesgo de la persona para sedarla y hacerle el estudio, con lo que respondió en su ficha: clase ASA orientativa más corazón, respiración, remedios para la sangre, embarazo y vía aérea. No habla de sus lesiones: eso es la prioridad. La clase ASA final la asigna quien hace la anestesia.'));
+        return;
+      }
       if (S.filtro === 'prioridad' && filas.length) {
         const grupos = [1, 2, 3, 0].map((n) => ({ n, filas: filas.filter(([uid]) => (PR[uid]?.nivel || 0) === n) })).filter((g) => g.filas.length);
         lista.replaceChildren(...grupos.map((g) => h('section.grupo-prio', { style: { '--c1': NIVELES[g.n].c1, '--c2': NIVELES[g.n].c2 } },
           h('header.grupo-prio-cab', h('strong', NIVELES[g.n].nombre), NIVELES[g.n].plazo ? h('small', `Estudio ${NIVELES[g.n].plazo}`) : null, h('span.num', String(g.filas.length))),
           ...g.filas.map(fila))),
-          h('p.ayuda.criterios-prio', 'Criterios: síntomas de alarma según NICE NG12 / BSG (sangrado, anemia ferropénica, disfagia o vómitos: dentro de 2 semanas); lesión sospechosa del informe; vigilancia según ESGE 2020 (colon), ESGE 2023 (Barrett) y MAPS III 2025 (estómago); rastreo de cáncer colorrectal 50-75 años (Programa Nacional y ESGE; USMSTF desde 45). Orientativo: la decisión es del médico.'));
+          h('p.ayuda.criterios-prio', 'La prioridad sale de dos cosas: los síntomas (los que confirmaste con la orden o, si no, los que marcó el paciente; alarma según NICE NG12) y los hallazgos (lo que firmaste en LUMEN: si pide actuar pronto y cuándo toca la próxima VEDA o VCC). METRIA no vuelve a calcular ese plazo: muestra el de LUMEN. Se suma el rastreo de colon de 50 a 75 años sin colonoscopia registrada. Orientativo: la decisión es del médico.'));
         return;
       }
       lista.replaceChildren(...(filas.length ? filas.map(fila) : [vacio('buscar', 'Sin resultados', S.busqueda ? 'Probá con otro apellido o con los 3 últimos dígitos del DNI.' : 'Todavía no hay pacientes registrados.')]));
@@ -313,24 +334,24 @@ export function appMedico(perfil, { onSalir }) {
             await verificarIdentidad(F.uid, perfil, true); toast('Identidad verificada', 'ok');
           }
         } }, icono('huella', { tam: 16 }), 'Verificar identidad'),
-        h('button.btn.btn--suave', { type: 'button', onclick: () => imprimirInforme({ ev, F, medico: perfil }) }, icono('imprimir', { tam: 16 }), 'Imprimir informe'),
+        h('button.btn.btn--suave', { type: 'button', onclick: () => imprimirInforme({ ev, F, medico: perfil, textos: S.textos?.[F.uid] }) }, icono('imprimir', { tam: 16 }), 'Imprimir informe'),
         h('button.btn.btn--suave', { type: 'button', onclick: () => { const u = F.uid; ir('mensajes'); abrirConversacion(u); } }, icono('mensaje', { tam: 16 }), 'Mensajes'),
         h('button.btn.btn--suave', { type: 'button', onclick: () => editarPaciente(F, per) }, icono('editar', { tam: 16 }), 'Editar'),
         perfil.titular ? h('button.btn.btn--suave.btn--rojo', { type: 'button', onclick: () => borrarPacienteUI(F, per) }, icono('basura', { tam: 16 }), 'Borrar') : null));
-    const nav = h('nav.pestanas', { 'aria-label': 'Secciones de la ficha' }, ...PESTANAS.filter(([k]) => k !== 'tratamiento' || F.pac.plan).map(([k, t, ic, sec]) => h('a.pestana', { href: `#ficha/${k}`, 'aria-current': k === tab ? 'page' : null, style: estiloSeccion(sec) }, icono(ic, { tam: 16 }), t,
+    const nav = h('nav.pestanas', { 'aria-label': 'Secciones de la ficha' }, ...PESTANAS.filter(([k]) => (CONFIG.complementos || !EXTRAS.includes(k)) && (k !== 'tratamiento' || F.pac.plan || tratamientosDe(F.lumen).length)).map(([k, t, ic, sec]) => h('a.pestana', { href: `#ficha/${k}`, 'aria-current': k === tab ? 'page' : null, style: estiloSeccion(sec) }, icono(ic, { tam: 16 }), t,
       k === 'estudios' && Object.keys(F.estudios).length ? h('span.nav-badge', String(Object.keys(F.estudios).length)) : null)));
     const tabs = conFlechas(nav);
     const irDatos = () => { location.hash = 'ficha/datos'; };
     let cuerpo;
     switch (tab) {
       case 'datos':
-        form = formularioDatos({ uid: F.uid, perfil: per, clinica: F.pac.clinica, quien: { rol: 'medico', uid: perfil.uid }, titulo: 'Datos clínicos', onGuardado: () => { form = null; } });
+        form = fichaDatos({ uid: F.uid, perfil: per, pac: F.pac, quien: { rol: 'medico', uid: perfil.uid }, titulo: 'Datos del paciente', onGuardado: () => { form = null; } });
         cuerpo = form.el; break;
       case 'metabolismo': cuerpo = seccionMetabolismo(ev, { rol: 'medico', irDatos }); break;
       case 'cuerpo': cuerpo = seccionCuerpo(ev, { rol: 'medico', mediciones: F.pac.mediciones, irDatos }); break;
       case 'corazon': cuerpo = seccionCorazon(ev, { rol: 'medico', irDatos }); break;
       case 'laboratorio': cuerpo = seccionLaboratorio(ev, { rol: 'medico', irDatos }); break;
-      case 'tratamiento': cuerpo = F.pac.plan ? panelTratamientoMedico({ plan: F.pac.plan, tolerancia: F.pac.tolerancia, pacUid: F.uid, medico: perfil }) : resumen(ev, F); break;
+      case 'tratamiento': cuerpo = vistaTratamientoSugerido({ lumen: F.lumen, cambios: F.ttoMedico, plan: F.pac.plan, medico: perfil, pacUid: F.uid, verPlan: () => panelTratamientoMedico({ plan: F.pac.plan, tolerancia: F.pac.tolerancia, pacUid: F.uid, medico: perfil }) }); break;
       case 'plan': cuerpo = vistaPlan(ev, { rol: 'medico', pacUid: F.uid, medico: perfil }); break;
       case 'estudios': cuerpo = panelEstudiosMedico({ pacUid: F.uid, paciente: nombre, estudios: F.estudios, verificado: !!F.verif, lumen: F.lumen, turnos: F.turnos }); break;
       case 'recetas': cuerpo = libroPaciente(conAvisos({ perfil, indice: S.indice, ...S.endo, render }), F.uid); break;
@@ -341,20 +362,35 @@ export function appMedico(perfil, { onSalir }) {
     return h('div.expediente', cab, tabs, h('div.ficha-cuerpo', cuerpo));
   }
 
+  const riesgoFicha = (F) => {
+    const per = F.pac.perfil || {}, ult = Object.values(F.turnos || S.endo.turnos?.[F.uid] || {}).filter((t) => t.datos).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''))[0];
+    return riesgoCon(evaluarRiesgo({ datos: F.pac.endo?.datos || ult?.datos || {}, edad: calcEdad(per.fechaNac, new Date(B.ahora())), sexo: per.sexo }), S.textos?.[F.uid]?.riesgo);
+  };
+  /** Prioridad y próxima VEDA / VCC: lo mismo que dice la lista, y lo mismo que dice LUMEN. */
+  const proximosControles = (F) => {
+    const pr = prioridades()[F.uid];
+    if (!pr || !(pr.nivel || pr.proximos.length)) return null;
+    return tarjeta('Prioridad y próximos controles', { icono: 'endoscopio', seccion: 'endoscopia' },
+      h('div.chips', pr.nivel ? chip(NIVELES[pr.nivel].nombre, NIVELES[pr.nivel].tono, 'endoscopio') : null, ...pr.proximos.map((x) => chip(`Próxima ${x.que}: ${fecha(x.fecha)}`, x.fecha < pr.hoy ? 'peligro' : 'info', 'calendario'))),
+      pr.motivos.length ? h('ul.lista', ...pr.motivos.map((m) => h('li', m))) : null,
+      pieTextos(pr, { pac: F.uid, que: 'prioridad', campos: CAMPOS_PRIORIDAD, titulo: 'Editar los motivos de la prioridad', medico: perfil }));
+  };
   function resumen(ev, F) {
     const p = ev.prevent;
     const dato = (sec, t, v, sub, tono) => h('div.res-dato', { style: estiloSeccion(sec) }, h('small', t), h('strong.num', v), sub ? h(`em${tono ? '.t-' + tono : ''}`, sub) : null);
     const alertas = [
-      ev.banderas.glp1 || F.pac.plan?.estado === 'activo' ? aviso('aviso', 'Usa un agonista de GLP-1: para una endoscopia con sedación, dieta líquida el día anterior y avisar al anestesiólogo.') : null,
-      ev.glucemia?.id === 'dm-lab' ? aviso('aviso', 'Laboratorio en rango de diabetes sin diagnóstico cargado.') : null,
-      ev.der.fib4 > 2.67 ? aviso('aviso', `FIB-4 ${fmt(ev.der.fib4, 2)}: probable fibrosis avanzada.`) : null,
+      (ev.banderas.glp1 || F.pac.plan?.estado === 'activo') && F.pac.endo?.datos?.resp?.glp1 !== 'si' ? aviso('aviso', 'Usa un agonista de GLP-1: para una endoscopia con sedación, dieta líquida el día anterior y avisar al anestesiólogo.') : null,
+      CONFIG.complementos && ev.glucemia?.id === 'dm-lab' ? aviso('aviso', 'Laboratorio en rango de diabetes sin diagnóstico cargado.') : null,
+      CONFIG.complementos && ev.der.fib4 > 2.67 ? aviso('aviso', `FIB-4 ${fmt(ev.der.fib4, 2)}: probable fibrosis avanzada.`) : null,
       ev.pa?.id === 'crisis' ? aviso('peligro', 'Presión ≥ 180/120: evaluar urgencia hipertensiva.') : null,
     ].filter(Boolean);
     const plan = F.pac.plan;
     return h('div.seccion',
+      panelRiesgo(riesgoFicha(F), { pre: F.pac.endo?.pre, abierto: true, editar: { pac: F.uid, medico: perfil } }),
+      proximosControles(F),
       alertas.length ? h('div.avisos', ...alertas) : null,
       h('div.res-grid',
-        dato('cuerpo', 'IMC', ev.comp ? fmt(ev.comp.imc, 1) : '—', ev.comp?.categoria.nombre),
+        ...(!CONFIG.complementos ? [] : [dato('cuerpo', 'IMC', ev.comp ? fmt(ev.comp.imc, 1) : '—', ev.comp?.categoria.nombre),
         dato('cuerpo', 'Cintura', ev.antropo.cintura ? `${ev.antropo.cintura} cm` : '—', ev.comp?.ict ? `ICT ${fmt(ev.comp.ict.valor, 2)}` : null),
         dato('metabolismo', 'TMB / GET', ev.ener ? `${fmt0(ev.ener.tmb)} / ${fmt0(ev.ener.get)}` : '—', 'kcal/día (Mifflin)'),
         dato('corazon', 'Riesgo CV', ev.categoria?.nombre || '—', p.ok ? `PREVENT ECV ${fmt(p.cvd10, 1)} % · ASCVD ${fmt(p.ascvd10, 1)} %` : 'PREVENT: faltan datos'),
@@ -362,11 +398,11 @@ export function appMedico(perfil, { onSalir }) {
         dato('laboratorio', 'LDL', Number.isFinite(ev.der.ldl) ? `${fmt0(ev.der.ldl)} mg/dL` : '—', ev.ldlObjetivo ? `Objetivo < ${ev.ldlObjetivo}` : null, Number.isFinite(ev.der.ldl) && ev.ldlObjetivo && ev.der.ldl >= ev.ldlObjetivo ? 'mal' : 'bien'),
         dato('laboratorio', 'HbA1c / glucemia', `${ev.labs.hba1c ? fmt(ev.labs.hba1c, 1) + ' %' : '—'} / ${ev.labs.glucosa ?? '—'}`, ev.glucemia?.nombre),
         dato('laboratorio', 'Filtrado (CKD-EPI)', Number.isFinite(ev.der.tfg) ? fmt0(ev.der.tfg) : '—', ev.der.erc ? `Estadio ${ev.der.erc.texto}` : null),
-        plan ? dato('tratamiento', 'Tratamiento', `${GL.farmaco(plan.farmaco)?.comercial} · ${plan.estado}`, `Desde ${fecha(plan.inicio)}`) : null,
-        dato('cuerpo', 'Obesidad (Lancet 2025)', ev.lancet?.nombre || '—', `Edmonton estadio ${ev.eoss.estadio}`),
-        dato('datos', 'Ficha', `${ev.completitud.pct} %`, F.pac.clinica?.actualizado ? `Actualizada ${fechaHora(F.pac.clinica.actualizado)} por ${F.pac.clinica.actualizadoPor === 'medico' ? 'un médico' : 'el paciente'}` : 'Sin datos clínicos')),
-      tarjeta('Medicación', { icono: 'pildora' }, ev.meds.length ? h('ul.lista', ...ev.meds.map((m) => h('li', m.nombre))) : h('p.ayuda', 'Sin medicación cargada.')),
-      tarjeta('Antecedentes', { icono: 'corazon' }, Object.keys(ev.pat).length ? h('div.chips', ...Object.keys(ev.pat).map((k) => chip(k.replace(/([A-Z])/g, ' $1').toLowerCase(), 'neutro'))) : h('p.ayuda', 'Sin antecedentes cargados.')));
+        dato('cuerpo', 'Obesidad (Lancet 2025)', ev.lancet?.nombre || '—', `Edmonton estadio ${ev.eoss.estadio}`)]),
+        plan ? dato('tratamiento', 'Plan de dosis', `${GL.farmaco(plan.farmaco)?.comercial} · ${plan.estado}`, `Desde ${fecha(plan.inicio)}`) : null,
+        dato('datos', 'Datos para el estudio', `${completitud(F.pac.endo?.datos || {}, { edad: ev.edad, sexo: ev.sexo }).pct} %`, F.pac.clinica?.actualizado ? `Actualizada ${fechaHora(F.pac.clinica.actualizado)} por ${F.pac.clinica.actualizadoPor === 'medico' ? 'un médico' : 'el paciente'}` : 'Sin datos clínicos')),
+      tarjeta('Medicación', { icono: 'pildora' }, F.pac.endo?.datos?.medicacion ? h('p', F.pac.endo.datos.medicacion) : ev.meds.length ? h('ul.lista', ...ev.meds.map((m) => h('li', m.nombre))) : h('p.ayuda', 'Sin medicación cargada.')),
+      F.pac.endo?.datos?.resp ? null : tarjeta('Antecedentes', { icono: 'corazon' }, Object.keys(ev.pat).length ? h('div.chips', ...Object.keys(ev.pat).map((k) => chip(k.replace(/([A-Z])/g, ' $1').toLowerCase(), 'neutro'))) : h('p.ayuda', 'Sin antecedentes cargados.')));
   }
 
   /* ---------- Editar o borrar un paciente ---------- */
@@ -428,7 +464,7 @@ export function appMedico(perfil, { onSalir }) {
 
   function vistaAccesos(F) {
     const reg = Object.values(F.auditoria || {}).sort((a, b) => b.cuando - a.cuando);
-    const ACC = { 'alta-cuenta': 'Creó la cuenta', subio: 'Subió un estudio', abrio: 'Abrió un estudio', 'entrego-receta': 'Entregó una receta', 'descargo-receta': 'Descargó la receta', 'vio-receta': 'Abrió la receta', 'vio-orden-medica': 'Abrió la orden médica', descargo: 'Descargó un estudio', borro: 'Borró un estudio', 'borrado-automatico': 'Borrado automático', plan: 'Plan indicado', 'verifico-identidad': 'Verificó identidad', 'quito-verificacion': 'Quitó verificación', 'turno-endoscopia': 'Turno de endoscopia', 'orden-prequirurgico': 'Órdenes del prequirúrgico', 'informe-endoscopia': 'Informe de endoscopia', 'edito-datos': 'Editó datos personales' };
+    const ACC = { 'cambio-tratamiento': 'Cambió el tratamiento sugerido', 'cambio-textos': 'Editó los textos del riesgo o la prioridad', 'alta-cuenta': 'Creó la cuenta', subio: 'Subió un estudio', abrio: 'Abrió un estudio', 'entrego-receta': 'Entregó una receta', 'descargo-receta': 'Descargó la receta', 'vio-receta': 'Abrió la receta', 'vio-orden-medica': 'Abrió la orden médica', descargo: 'Descargó un estudio', borro: 'Borró un estudio', 'borrado-automatico': 'Borrado automático', plan: 'Plan indicado', 'verifico-identidad': 'Verificó identidad', 'quito-verificacion': 'Quitó verificación', 'turno-endoscopia': 'Turno de endoscopia', 'orden-prequirurgico': 'Órdenes del prequirúrgico', 'informe-endoscopia': 'Informe de endoscopia', 'edito-datos': 'Editó datos personales' };
     const tit = (id) => F.estudios[id]?.titulo || (id ? 'estudio ya borrado' : '');
     return h('div.seccion', heroe('privacidad', 'Registro de accesos', 'Quién abrió, descargó, subió o borró, y cuándo. El paciente ve este mismo registro.'),
       reg.length ? h('ul.auditoria', ...reg.map((r) => h('li', h('span.aud-ico', icono(r.accion === 'descargo' ? 'bajar' : r.accion === 'abrio' ? 'ojo' : 'info', { tam: 16 })),

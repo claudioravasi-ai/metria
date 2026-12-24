@@ -16,6 +16,7 @@ import { backend, auditar, aBase64, deBase64 } from './servicio.js';
 import * as E from '../engine/endoscopia.js';
 import { sha256hex } from '../core/cripto.js';
 
+import { antecedentesDe, completitud, limpiarRespuestas, medidas, resumenRiesgo } from '../engine/riesgo.js';
 import { OSTOMIAS } from '../engine/recetas.js';
 
 const B = () => backend();
@@ -29,25 +30,39 @@ export const CONFIG_DEFECTO = {
 export const configCompleta = (c) => ({ ...CONFIG_DEFECTO, ...(c || {}), medico: { ...CONFIG_DEFECTO.medico, ...(c?.medico || {}) }, lugar: { ...CONFIG_DEFECTO.lugar, ...(c?.lugar || {}) }, recetario: { ...CONFIG_DEFECTO.recetario, ...(c?.recetario || {}) }, validez: { ...E.VALIDEZ_DEFECTO, ...(c?.validez || {}) } });
 
 /* ---------- Paciente ---------- */
-export async function guardarEndoPaciente(uid, { datos, pre }) {
+/** perfil: hace falta con «datos» para recalcular el riesgo (edad y sexo) que ve el médico en su lista. */
+export async function guardarEndoPaciente(uid, { datos, pre }, perfil = null) {
   const c = {};
-  if (datos) c[`pacientes/${uid}/endo/datos`] = limpiarDatos(datos);
+  if (datos) {
+    const d = limpiarDatos(datos);
+    c[`pacientes/${uid}/endo/datos`] = d;
+    if (perfil) {
+      const q = { edad: edadDe(perfil.fechaNac), sexo: perfil.sexo };
+      c[`indice/${uid}/n`] = `${perfil.apellido}, ${perfil.nombre}`;
+      c[`indice/${uid}/re`] = resumenRiesgo(d, q);
+      c[`indice/${uid}/completo`] = completitud(d, q).pct;
+      // Un solo peso y una sola talla en toda la app
+      if (d.peso) c[`pacientes/${uid}/clinica/antropo/peso`] = d.peso;
+      if (d.talla) c[`pacientes/${uid}/clinica/antropo/talla`] = d.talla;
+      if (d.peso && d.talla) c[`indice/${uid}/imc`] = Math.round((d.peso / (d.talla / 100) ** 2) * 10) / 10;
+    }
+  }
   if (pre) c[`pacientes/${uid}/endo/pre`] = limpiarPre(pre);
   c[`pacientes/${uid}/endo/actualizado`] = B().TS;
   await B().actualizar('', c);
 }
 
 function limpiarDatos(d) {
-  const ant = Object.fromEntries(E.ANTECEDENTES.map(([k]) => [k, !!d.antecedentes?.[k]]).filter(([, v]) => v));
-  const elegidos = E.motivosDe(d), mot = elegidos.length ? elegidos : ['otro'];
+  const previos = antecedentesDe(d), ant = Object.fromEntries(E.ANTECEDENTES.map(([k]) => [k, !!previos[k]]).filter(([, v]) => v)), m = medidas(d);
+  const mot = E.motivosDe(d); // vacío si completó «Mis datos» sin pedir turno: se elige al pedirlo
   return {
     cobertura: limpiar(d.cobertura, 80), afiliado: limpiar(d.afiliado, 40), telefono: limpiar(d.telefono, 25),
     acompNombre: limpiar(d.acompNombre, 80), acompTel: limpiar(d.acompTel, 25),
     // «motivo» queda con el primero, para los equipos que todavía no tomaron la versión nueva
-    motivo: mot[0], motivos: mot, motivoTexto: limpiar(d.motivoTexto, 300),
-    derivante: limpiar(d.derivante, 80), peso: +d.peso || null, talla: +d.talla || null,
+    ...(mot.length ? { motivo: mot[0], motivos: mot } : {}), motivoTexto: limpiar(d.motivoTexto, 300),
+    derivante: limpiar(d.derivante, 80), peso: m.peso, talla: m.talla,
     alergias: limpiar(d.alergias, 200), medicacion: limpiar(d.medicacion, 300),
-    antecedentes: ant, ...(ant.ostomia ? { ostomia: OSTOMIAS[d.ostomia] ? d.ostomia : 'nose' } : {}),
+    antecedentes: ant, ...(d.resp ? limpiarRespuestas(d) : {}), ...(ant.ostomia ? { ostomia: OSTOMIAS[d.ostomia] ? d.ostomia : 'nose' } : {}),
   };
 }
 function limpiarPre(p) {
@@ -118,7 +133,7 @@ export async function reservar(uid, perfil, { tipo, fecha, libre, datos, pre, fi
     // Si viene de la lista de espera para adelantar, el turno anterior se cancela recién cuando el médico confirma este
     ...(reemplaza?.id && E.turnoActivo(reemplaza.t) ? { reemplaza: reemplaza.id } : {}),
     paciente: { n: `${perfil.apellido}, ${perfil.nombre}`, d3: String(perfil.dni || '').slice(-3), ...(perfil.fechaNac ? { edad: edadDe(perfil.fechaNac) } : {}) },
-    datos: limpiarDatos(datos), pre: limpiarPre(pre), alertas: E.alertasMedico(datos, { tipo, config, edad: edadDe(perfil.fechaNac) }),
+    datos: limpiarDatos(datos), pre: limpiarPre(pre), alertas: E.alertasMedico({ ...datos, antecedentes: antecedentesDe(datos) }, { tipo, config, edad: edadDe(perfil.fechaNac) }),
     consentimiento,
     medico: limpiar(config?.medico?.nombre, 80) || null,
     creado: ahora, historial: { [B().nuevaClave()]: { cuando: ahora, que: 'Turno pedido: falta que el médico lo confirme', por: 'paciente' } },
@@ -238,6 +253,22 @@ export async function traerOrden(pac, id, o) {
 
 /** El recordatorio de 48 h se vuelve a mandar solo si la fecha nueva está a más de 48 h. */
 const reiniciaRecordatorio = (nuevo, ahora) => E.inicioTurno(nuevo) - ahora > 48 * 3600000;
+
+/** El médico corrige el motivo con la orden a la vista: manda sobre lo que marcó el paciente y cambia la prioridad. */
+export async function motivoSegunOrden(pac, id, motivos) {
+  const l = E.MOTIVOS.map(([k]) => k).filter((k) => motivos.includes(k));
+  await B().actualizar('', {
+    [`turnosEndo/${pac}/${id}/datos/motivos`]: l, [`turnosEndo/${pac}/${id}/datos/motivo`]: l[0], [`turnosEndo/${pac}/${id}/datos/motivoOrden`]: true,
+    [`turnosEndo/${pac}/${id}/historial/${B().nuevaClave()}`]: { cuando: B().TS, que: `Motivo confirmado con la orden médica: ${E.textoMotivos({ motivos: l })}`, por: 'consultorio' },
+  });
+}
+/** Suelta un horario que figura tomado pero no tiene turno. Vuelve a mirar antes de tocarlo. */
+export async function liberarCupos(fecha, horas) {
+  const ocup = (await B().leer(`ocupacionEndo/${fecha}`)) || {}, turnos = (await B().leer('turnosEndo')) || {}, sueltos = E.cuposSueltos(ocup, fecha, turnos).filter((k) => horas.includes(k));
+  if (sueltos.length) await B().actualizar('', Object.fromEntries(sueltos.map((k) => [`ocupacionEndo/${fecha}/${k}`, null])));
+  B().avisarEspera?.();
+  return sueltos.length;
+}
 
 /** El médico valida el pedido: recién ahí el turno queda «Confirmado» (y se cancela el que venía a reemplazar). */
 export async function confirmarTurno(pacUid, id, t, turnosDelPaciente = {}) {

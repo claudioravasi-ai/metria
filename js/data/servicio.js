@@ -21,6 +21,8 @@
 
 import { CONFIG, MS_DIA, MS_HORA } from '../config.js';
 import { evaluarPaciente, resumenIndice } from '../engine/evaluar.js';
+import { completitud, resumenRiesgo } from '../engine/riesgo.js';
+import { edad as calcEdad } from '../engine/anthro.js';
 import { esCorreoCoordinador, uidPaciente, sha256hex } from '../core/cripto.js';
 
 let B;
@@ -31,7 +33,7 @@ export async function iniciarBackend() {
   return B;
 }
 
-export const VERSION_CONSENTIMIENTO = '2026-10-06';
+export const VERSION_CONSENTIMIENTO = '2026-12-24';
 export const PARTE = 512 * 1024; // caracteres base64 por parte (~384 KB de archivo)
 
 /* ---------- Identidad y rol ---------- */
@@ -109,7 +111,9 @@ export async function indexarDni(uid, dni) {
 }
 
 /* ---------- Índice para la lista de pacientes ---------- */
-export function filaIndice(perfil, ev) {
+/** endo: pacientes/<uid>/endo/datos. «completo» y «re» (riesgo) salen de ahí: la ficha pide solo lo que hace falta para el estudio. */
+export function filaIndice(perfil, ev, endo = null) {
+  const q = { edad: calcEdad(perfil.fechaNac), sexo: perfil.sexo };
   return {
     n: `${perfil.apellido}, ${perfil.nombre}`,
     d3: String(perfil.dni || '').slice(-3),
@@ -117,6 +121,8 @@ export function filaIndice(perfil, ev) {
     sx: perfil.sexo || null,
     act: B.TS,
     ...(ev ? resumenIndice(ev) : {}),
+    completo: completitud(endo || {}, q).pct,
+    ...(endo ? { re: resumenRiesgo(endo, q) } : {}),
   };
 }
 
@@ -125,9 +131,12 @@ export async function guardarClinica(uid, perfil, clinica, quien) {
   const ev = evaluarPaciente(perfil, clinica);
   const an = clinica.antropo || {};
   const previa = await B.leer(`pacientes/${uid}/clinica/antropo`).catch(() => null);
+  const endo = await B.leer(`pacientes/${uid}/endo/datos`).catch(() => null);
+  if (endo) for (const k of ['peso', 'talla']) if (+an[k]) { endo[k] = +an[k]; if (endo.resp) delete endo.resp[k]; }
   const cambios = {
     [`pacientes/${uid}/clinica`]: { ...clinica, actualizado: B.TS, actualizadoPor: quien.rol, actualizadoUid: quien.uid },
-    [`indice/${uid}`]: filaIndice(perfil, ev),
+    [`indice/${uid}`]: filaIndice(perfil, ev, endo),
+    ...(endo ? { [`pacientes/${uid}/endo/datos`]: endo } : {}),
   };
   const cambio = (k) => Number(an[k]) !== Number(previa?.[k]);
   if (an.peso && (!previa || cambio('peso') || cambio('cintura'))) {
@@ -187,7 +196,7 @@ export async function borrarPaciente(uid) {
   const comps = (await B.leer(`compartidosPac/${uid}`).catch(() => null)) || {};
   for (const tok of Object.keys(comps)) { c[`compartidos/${tok}`] = null; c[`compartidosArchivos/${tok}`] = null; }
   if (Object.keys(comps).length) c[`compartidosPac/${uid}`] = null;
-  for (const r of ['pacientes', 'indice', 'verificados', 'evaluaciones', 'solicitudes', 'estudios', 'estudiosVenc', 'turnosEndo', 'esperaEndo', 'seguimiento', 'mensajes', 'mensajesEstado', 'estudiosLumen', 'estudiosLumenLlave', 'recetasPrep']) c[`${r}/${uid}`] = null;
+  for (const r of ['pacientes', 'indice', 'verificados', 'evaluaciones', 'solicitudes', 'estudios', 'estudiosVenc', 'turnosEndo', 'esperaEndo', 'seguimiento', 'mensajes', 'mensajesEstado', 'estudiosLumen', 'estudiosLumenLlave', 'tratamientoMedico', 'textosMedico', 'recetasPrep']) c[`${r}/${uid}`] = null;
   const per = await B.leer(`pacientes/${uid}/perfil`).catch(() => null);
   if (per?.dni) c[`indiceDni/${await sha256hex(`metria-dni:${String(per.dni).replace(/\D/g, '')}`)}`] = null;
   await auditar(uid, 'baja-paciente');
@@ -415,11 +424,11 @@ export async function solicitar(pacUid, tipo, texto) {
 
 /** Exporta todos los datos del paciente (derecho de acceso, art. 14 Ley 25.326). */
 export async function exportarMisDatos(uid) {
-  const [pac, estudios, auditoria, solicitudes, mensajes, endoscopias, recetas] = await Promise.all([
-    B.leer(`pacientes/${uid}`), B.leer(`estudios/${uid}`), B.leer(`auditoria/${uid}`), B.leer(`solicitudes/${uid}`), B.leer(`mensajes/${uid}`), B.leer(`estudiosLumen/${uid}`), B.leer(`recetasPrep/${uid}`),
+  const [pac, estudios, auditoria, solicitudes, mensajes, endoscopias, recetas, cambiosTratamiento] = await Promise.all([
+    B.leer(`pacientes/${uid}`), B.leer(`estudios/${uid}`), B.leer(`auditoria/${uid}`), B.leer(`solicitudes/${uid}`), B.leer(`mensajes/${uid}`), B.leer(`estudiosLumen/${uid}`), B.leer(`recetasPrep/${uid}`), B.leer(`tratamientoMedico/${uid}`),
   ]);
   const est = Object.fromEntries(Object.entries(estudios || {}).map(([k, m]) => [k, { ...m, bosquejo: undefined }]));
-  return { exportado: new Date().toISOString(), app: CONFIG.app, paciente: pac, estudios: est, auditoria, solicitudes, mensajes, endoscopias, recetas };
+  return { exportado: new Date().toISOString(), app: CONFIG.app, paciente: pac, estudios: est, auditoria, solicitudes, mensajes, endoscopias, recetas, cambiosTratamiento };
 }
 
 /* ---------- Segunda opinión con IA (solo médicos) ----------

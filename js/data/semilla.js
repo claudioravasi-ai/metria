@@ -4,6 +4,8 @@
    Solo se cargan en el navegador cuando no hay Firebase configurado.
    ============================================================ */
 
+import { antecedentesDe, completitud, preguntasPara, resumenRiesgo } from '../engine/riesgo.js';
+import { edad as calcEdad } from '../engine/anthro.js';
 import { evaluarPaciente, resumenIndice } from '../engine/evaluar.js';
 import { generarBosquejo } from './archivos.js';
 import { MS_DIA, MS_HORA } from '../config.js';
@@ -245,10 +247,16 @@ export async function construirSemilla(ahora) {
   const tid = id();
   arbol.ocupacionEndo = { [dias[0]]: { '0900': tid, '0930': tid } };
   const pac2 = PAC[1];
+  // Preguntas de salud respondidas: Roberto con riesgo alto y Sofía con riesgo bajo. Laura las completa quien prueba la demo.
+  const responde = (p, si, x) => { const q = { sexo: p.perfil.sexo, edad: calcEdad(p.perfil.fechaNac, new Date(t)) }, d = { resp: { ...Object.fromEntries(preguntasPara(q).map((y) => [y.k, 'no'])), ...si }, peso: p.clinica.antropo.peso, talla: p.clinica.antropo.talla, alergias: '', medicacion: '', ...x }; d.antecedentes = antecedentesDe(d); arbol.pacientes[p.uid].endo = { ...(arbol.pacientes[p.uid].endo || {}), datos: d }; Object.assign(arbol.indice[p.uid], { re: resumenRiesgo(d, q), completo: completitud(d, q).pct }); return d; };
+  const datosRoberto = responde(pac2, { corazon: 'si', hta: 'si', diabetes: 'si', apnea: 'si', antiagregante: 'si', medicacion: 'si', renal: 'nose' }, {
+    cobertura: 'OSDE', afiliado: '61 234567 8 01', telefono: '11 5555-0202', acompNombre: 'María (esposa)', acompTel: '11 5555-0909', motivo: 'anemia', motivoTexto: 'Anemia ferropénica en el último análisis', derivante: '',
+    medicacion: 'Metformina, glimepirida, insulina, losartán, atorvastatina, aspirina', det: { cor: { infarto: true }, corCuando: 'mas', htaBien: 'si', dia: { insulina: true, pastillas: true }, diaBien: 'no', agr: { aspirina: true } } });
+  responde(PAC[2], {}, {});
   arbol.turnosEndo = { [pac2.uid]: { [tid]: {
     codigo: 'MTR-DEMA-2X7K', tipo: 'doble', fecha: dias[0], hora: '0900', cupos: ['0900', '0930'], estado: 'confirmado', reprogramaciones: 0,
     paciente: { n: `${pac2.perfil.apellido}, ${pac2.perfil.nombre}`, d3: pac2.perfil.dni.slice(-3) },
-    datos: { cobertura: 'OSDE', afiliado: '61 234567 8 01', telefono: '11 5555-0202', acompNombre: 'María (esposa)', acompTel: '11 5555-0909', motivo: 'anemia', motivoTexto: 'Anemia ferropénica en el último análisis', derivante: '', peso: 113, talla: 176, alergias: '', medicacion: 'Metformina, enalapril', antecedentes: { antidiabeticos: true, apnea: true } },
+    datos: datosRoberto,
     pre: { analitica: { tiene: true, fecha: new Date(t - 10 * MS_DIA).toISOString().slice(0, 10) }, ecg: { tiene: true, fecha: new Date(t - 20 * MS_DIA).toISOString().slice(0, 10), informe: true }, anestesia: { tiene: true, fecha: new Date(t - 5 * MS_DIA).toISOString().slice(0, 10), apto: true } },
     alertas: [], consentimiento: { aceptado: true, version: 'endo-2026-10', fecha: t - MS_DIA, firma: null, aclaracion: `${pac2.perfil.nombre} ${pac2.perfil.apellido}` },
     medico: 'Dra. Ana Demo', creado: t - MS_DIA, historial: { [id()]: { cuando: t - MS_DIA, que: 'Turno otorgado y confirmado', por: 'paciente' } },

@@ -147,9 +147,9 @@ function puedeLeer(ruta) {
     case 'recetasPrep': return med || b === sesion.uid;
     case 'recetasPrepArchivos': return med || (b === sesion.uid && arbol.recetasPrep?.[b]?.[c]?.estado === 'emitida');
     case 'estudiosLumenLlave': return b === sesion.uid;
-    case 'estudiosLumen': case 'mensajes': case 'mensajesEstado': return med || b === sesion.uid;
+    case 'tratamientoMedico': case 'estudiosLumen': case 'mensajes': case 'mensajesEstado': return med || b === sesion.uid;
     case 'turnosEndo': case 'esperaEndo': return med || (b === sesion.uid);
-    case 'enviosEndo': return med;
+    case 'enviosEndo': case 'textosMedico': return med;
     case 'medicos': return b === sesion.uid || r.titular || (med && !!b);
     case 'medicosEstado': return b === sesion.uid || r.titular;
     case 'indice': case 'estudiosVenc': case 'solicitudesTodas': return med;
@@ -185,6 +185,8 @@ function puedeEscribir(ruta, valor) {
     case 'endoConfig': case 'agendaEndo': return med;
     case 'esperaEndo': case 'mensajesEstado': case 'estudiosLumen': case 'estudiosLumenLlave': return med || propio;
     case 'mensajes': return !c ? r.titular && valor === null : !arbol.mensajes?.[b]?.[c] && ((med && valor?.de === 'medico') || (propio && valor?.de === 'paciente' && !!arbol.mensajesEstado?.[b]?.acepto));
+    case 'textosMedico': return !c ? med && valor === null : med && !!d && !arbol.textosMedico?.[b]?.[c]?.[d];
+    case 'tratamientoMedico': return !c ? med && valor === null : med && !!partes(ruta)[4] && !arbol.tratamientoMedico?.[b]?.[c]?.[d]?.[partes(ruta)[4]];
     case 'contadorRecetas': return med && valor === (arbol.contadorRecetas?.[b] || 0) + 1;
     case 'recetasPrep': {
       const x = arbol.recetasPrep?.[b]?.[c];

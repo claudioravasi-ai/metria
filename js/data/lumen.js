@@ -1,14 +1,17 @@
 /* ============================================================
    Endoscopías informadas en LUMEN (23-12-2026).
    El informe queda SIEMPRE en LUMEN. Acá se guarda solo qué estudio fue, la fecha y cómo abrirlo:
-   estudiosLumen/<pac>/<id>       { tipo, fecha, vence?, control?, muestras?, agregado, por }   (paciente y médico)
+   estudiosLumen/<pac>/<id>       { tipo, fecha, vence?, control?, muestras?, urgente?, tratamiento?, agregado, por }   (paciente y médico)
                                   control: { veda, vcc } = meses hasta el próximo control (0 = no hace falta)
+                                  tratamiento: { veda, vcc } = [{ d: diagnóstico, t: [indicaciones] }] en texto, solo lo MÉDICO del informe firmado (24-12-2026).
+                                  Viaja cifrado: se abre con la llave del QR y el DNI del paciente. Metria no le agrega ni le calcula nada.
+   tratamientoMedico/<pac>/<id>/<veda|vcc>/<v>  { items, base, cuando, por, nombre }: cada cambio que hace un médico. No se pisan: vale el último.
    estudiosLumenLlave/<pac>/<id>  la llave del QR                          (la lee SOLO el paciente)
    Con el código se consulta en LUMEN únicamente el cabezal: qué estudios trae, el próximo control y hasta cuándo abre
    (nunca el informe, que viaja cifrado y además pide el DNI).
    ============================================================ */
 import { CONFIG } from '../config.js';
-import { backend } from './servicio.js';
+import { backend, auditar } from './servicio.js';
 import { enCuanto } from '../engine/calendario.js';
 
 const B = () => backend();
@@ -29,33 +32,73 @@ export async function cabezal(id) {
   const r = await fetch(`https://firestore.googleapis.com/v1/projects/${CONFIG.lumen.proyecto}/databases/(default)/documents/entregas/${id}?key=${CONFIG.lumen.clave}`, { cache: 'no-store', referrerPolicy: 'no-referrer' });
   if (r.status === 404 || r.status === 403) return null;
   if (!r.ok) throw new Error('red');
-  const f = (await r.json()).fields || {}, est = Object.values(f.est?.mapValue?.fields || {}).map((x) => x.mapValue.fields);
+  const f = (await r.json()).fields || {}, est = Object.entries(f.est?.mapValue?.fields || {}).map(([inf, x]) => ({ ...x.mapValue.fields, inf }));
   const tipos = new Set([...est.map((x) => x.t?.stringValue), ...(f.espera?.arrayValue?.values || []).map((x) => x.stringValue)]);
   const n = (x) => +(x?.integerValue ?? x?.doubleValue ?? NaN), control = {};
   for (const x of est) { const t = { eda: 'veda', vcc: 'vcc' }[x.t?.stringValue], m = Math.round(n(x.m)); if (t && m >= 0 && m <= 240) control[t] = m; }
   const fechas = est.map((x) => x.f?.stringValue).filter((x) => /^\d{4}-\d\d-\d\d$/.test(x || '')).sort();
   const cuando = Math.min(...est.map((x) => +(x.c?.integerValue || x.c?.doubleValue || Infinity)));
-  return { tipo: tipos.has('eda') && tipos.has('vcc') ? 'doble' : tipos.has('vcc') ? 'vcc' : tipos.has('eda') ? 'veda' : 'otro',
-    dia: Number.isFinite(cuando) ? cuando : null, fecha: fechas[0] || null, muestras: est.some((x) => x.b?.booleanValue === true),
+  const cifrado = est.map((x) => ({ inf: x.inf, parte: { eda: 'veda', vcc: 'vcc' }[x.t?.stringValue], r: x.r?.stringValue })).filter((x) => x.parte && x.r);
+  return { cifrado, tipo: tipos.has('eda') && tipos.has('vcc') ? 'doble' : tipos.has('vcc') ? 'vcc' : tipos.has('eda') ? 'veda' : 'otro',
+    dia: Number.isFinite(cuando) ? cuando : null, fecha: fechas[0] || null, muestras: est.some((x) => x.b?.booleanValue === true), urgente: est.some((x) => x.u?.booleanValue === true),
     control: Object.keys(control).length ? control : null, vence: Date.parse(f.vence?.timestampValue || '') || null };
 }
-export const sumarEstudio = (pac, { id, llave }, { tipo, fecha, vence, control, muestras }, por) => B().actualizar('', {
-  [`estudiosLumen/${pac}/${id}`]: { tipo, fecha, agregado: B().TS, por, ...(vence ? { vence } : {}), ...(control ? { control, ...(muestras ? { muestras: true } : {}) } : {}) },
+const deB64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+/** Abre el tratamiento del informe con la llave del QR y el DNI (el mismo cifrado de LUMEN). null si no viene o el DNI no es el del informe. */
+export async function abrirTratamiento(cifrado, { id, llave }, dni) {
+  if (!cifrado?.length || !llave || !dni) return null;
+  const T = new TextEncoder(), doc = String(dni).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const base = await crypto.subtle.importKey('raw', T.encode(`${llave}|${doc}`), 'PBKDF2', false, ['deriveKey']);
+  const k = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: T.encode(`LUMEN|${id}`), iterations: 210000 }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const out = {};
+  for (const x of cifrado) {
+    try {
+      const [iv, c] = x.r.split('.');
+      const l = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(iv), additionalData: T.encode(`${id}|${x.inf}|tto`) }, k, deB64(c))));
+      out[x.parte] = JSON.stringify(l.slice(0, 30).map((g) => ({ d: String(g.d || '').slice(0, 300), t: g.t.slice(0, 20).map((t) => String(t).slice(0, 1000)) })));
+    } catch (e) { console.warn('LUMEN: no se pudo abrir el tratamiento', e.name); }
+  }
+  return Object.keys(out).length ? out : null;
+}
+const dniDe = (pac) => B().leer(`pacientes/${pac}/perfil/dni`).catch(() => null);
+const leer = (t) => { try { const l = JSON.parse(t); return Array.isArray(l) ? l.filter((g) => Array.isArray(g?.t)) : []; } catch { return []; } };
+/** El tratamiento de cada estudio, del más nuevo al más viejo. Si un médico lo cambió, vale el último cambio y queda a la vista el original.
+    [{ id, fecha, parte, original, items, base, cambio: { nombre, cuando }|null, cambios, viejo }] · viejo: LUMEN corrigió el informe después del cambio */
+export const tratamientosDe = (lumen, medico = {}) => Object.entries(lumen || {}).flatMap(([id, x]) => Object.entries(x?.tratamiento || {}).map(([parte, base]) => {
+  const cambios = Object.values(medico?.[id]?.[parte] || {}).sort((a, b) => b.cuando - a.cuando), u = cambios[0], original = leer(base);
+  const cambiado = !!u && u.items !== base;
+  return { id, fecha: x.fecha, parte, base, original, items: cambiado ? leer(u.items) : original, cambio: cambiado ? u : null, cambios, viejo: cambiado && u.base !== base };
+})).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.parte.localeCompare(a.parte));
+/** Guarda un cambio del médico (o la vuelta al original) con su nombre, la fecha y la hora del servidor. */
+export async function cambiarTratamiento(pac, x, items, medico) {
+  const d = medico.datos || medico;
+  await B().escribir(`tratamientoMedico/${pac}/${x.id}/${x.parte}/${B().nuevaClave()}`, { items: items ? JSON.stringify(items) : x.base, base: x.base, cuando: B().TS, por: B().usuario().uid, nombre: `${d.nombre} ${d.apellido}`.slice(0, 120) });
+  await auditar(pac, 'cambio-tratamiento');
+}
+
+export const sumarEstudio = async (pac, { id, llave }, { tipo, fecha, vence, control, muestras, urgente, cifrado }, por) => B().actualizar('', {
+  [`estudiosLumen/${pac}/${id}`]: { tipo, fecha, agregado: B().TS, por, ...(await conTratamiento(cifrado, { id, llave }, pac)), ...(vence ? { vence } : {}), ...(urgente ? { urgente: true } : {}), ...(control ? { control, ...(muestras ? { muestras: true } : {}) } : {}) },
   [`estudiosLumenLlave/${pac}/${id}`]: llave,
 });
+const conTratamiento = async (cifrado, e, pac) => { const t = cifrado?.length ? await abrirTratamiento(cifrado, e, await dniDe(pac)).catch(() => null) : null; return t ? { tratamiento: t } : {}; };
 export const quitarEstudio = (pac, id) => B().actualizar('', { [`estudiosLumen/${pac}/${id}`]: null, [`estudiosLumenLlave/${pac}/${id}`]: null });
 
 /** Si LUMEN sumó un informe o corrigió el próximo control, se actualiza acá. Una sola vez por visita, al abrir la lista del paciente. */
 const mirados = new Set();
-export async function ponerAlDia(pac, lumen) {
+export async function ponerAlDia(pac, lumen, llaves = {}) {
   const ahora = B().ahora();
   for (const [id, x] of Object.entries(lumen || {})) {
     if (mirados.has(id) || (x.vence && x.vence < ahora)) continue;
     mirados.add(id);
     let c; try { c = await cabezal(id); } catch { continue; }
-    if (!c?.control || (JSON.stringify(orden(c.control)) === JSON.stringify(orden(x.control)) && !!c.muestras === !!x.muestras)) continue;
+    if (!c) continue;
+    // El tratamiento lo abre solo el teléfono del paciente (tiene la llave). Si LUMEN retiró el informe, acá también se saca.
+    const tto = c.cifrado.length ? (await conTratamiento(llaves[id] ? c.cifrado : null, { id, llave: llaves[id] }, pac)).tratamiento || x.tratamiento || null : null;
+    const igualT = JSON.stringify(orden(tto)) === JSON.stringify(orden(x.tratamiento));
+    if (!igualT) await B().actualizar('', { [`estudiosLumen/${pac}/${id}/tratamiento`]: tto }).catch((e) => console.warn('LUMEN', e));
+    if ((!c.control && !c.urgente) || (JSON.stringify(orden(c.control)) === JSON.stringify(orden(x.control)) && !!c.muestras === !!x.muestras && !!c.urgente === !!x.urgente)) continue;
     const r = `estudiosLumen/${pac}/${id}`;
-    await B().actualizar('', { [`${r}/control`]: c.control, [`${r}/muestras`]: c.muestras || null, ...(c.tipo !== 'otro' ? { [`${r}/tipo`]: c.tipo } : {}) }).catch((e) => console.warn('LUMEN', e));
+    await B().actualizar('', { [`${r}/control`]: c.control, [`${r}/muestras`]: c.muestras || null, [`${r}/urgente`]: c.urgente || null, ...(c.tipo !== 'otro' ? { [`${r}/tipo`]: c.tipo } : {}) }).catch((e) => console.warn('LUMEN', e));
   }
 }
 const orden = (c) => Object.entries(c || {}).sort();

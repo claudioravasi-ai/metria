@@ -11,7 +11,7 @@
 
 export const CONFIG = {
   app: 'Metria',
-  version: '1.11.0',
+  version: '1.12.1',
   consultorio: 'Consultorio médico',     // nombre que ven los pacientes
   responsable: 'Responsable de la base: Dr. Claudio A. Ravasi',
   contacto: 'claudioravasi@outlook.com',    // correo para derechos de acceso, rectificación y supresión
@@ -35,6 +35,10 @@ export const CONFIG = {
     messagingSenderId: '1096441546580',
     appId: '1:1096441546580:web:98776c853d6a207598aac1',
   },
+
+  // Plan integral, Metabolismo, Cuerpo, Corazón y Laboratorio (24-12-2026, Claudio): apagados, la app es de endoscopía.
+  // No se borró ningún dato: con true vuelven al menú, al Inicio, a la ficha, a la portada y al informe.
+  complementos: false,
 
   // LUMEN (informes endoscópicos): Metria solo enlaza. La clave es la pública de su página del paciente, no es un secreto.
   lumen: { url: 'https://claudioravasi-ai.github.io/lumen/', proyecto: 'lumen-hru', clave: 'AIzaSyDGPcIK4A4f-W_VA5rPR8ij5WvXcOEBzdM' },

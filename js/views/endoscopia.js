@@ -1,6 +1,6 @@
 /* ============================================================
    Turnos de endoscopia digestiva — pantallas
-   Paciente: 1 Datos → 2 Prequirúrgico (o órdenes firmadas si falta
+   Paciente: 1 Datos → 2 Estudio indicado, orden y prequirúrgico (o órdenes firmadas si falta
    algo) → 3 Turno (fechas abiertas por el médico) → 4 Consentimiento
    y preparación con firma → ticket tipo pase de embarque con QR.
    Médico: turnos por día, agenda, admisión con QR y configuración.
@@ -15,7 +15,6 @@ import { heroe, tarjeta, chip, aviso, toast, modal, confirmar, fecha, fechaHora,
 import { campo, segmentado, fichas } from '../ui/campos.js';
 import { CONFIG } from '../config.js';
 import * as E from '../engine/endoscopia.js';
-import { clasesDe } from '../engine/meds.js';
 import { edad as calcEdad } from '../engine/anthro.js';
 import { backend } from '../data/servicio.js';
 import * as D from '../data/endoscopia.js';
@@ -28,7 +27,10 @@ import { sumar } from './lumen.js';
 import { informeDe, textoControl } from '../data/lumen.js';
 import { ordenLiviana, mostrarEnVisor, tamanoLegible } from '../data/archivos.js';
 import { cajaPrep, definirPrep, dejarReceta, misRecetas, recetaDelTurno, recetasPendientes, seccionesReceta, seccionOrden, tabRecetas, tarjetaReceta } from './recetas.js';
-import { OSTOMIAS, recetaDe, tieneColon } from '../engine/recetas.js';
+import { recetaDe, tieneColon } from '../engine/recetas.js';
+import { completitud, evaluarRiesgo } from '../engine/riesgo.js';
+import { riesgoCon } from '../data/textos.js';
+import { cuestionario, luz, panelRiesgo, prellenar } from './riesgo.js';
 
 const B = () => backend();
 /** Qué hacer con el ticket según cómo está el turno (autorizado = ya no hace falta volver a Admisión a autorizar). */
@@ -342,26 +344,6 @@ const W = { uid: null }; // borrador del asistente (sobrevive a las actualizacio
 /** Al volver a la sección desde otra, el ticket recién sacado deja lugar a «Mis turnos». */
 export function alEntrarEndo() { if (W.paso === 'ticket') W.paso = null; }
 
-function prellenar(perfil, pac) {
-  const cl = pac.clinica || {};
-  const cls = clasesDe(cl.meds || []);
-  const prev = pac.endo?.datos || {};
-  const ant = { ...(prev.antecedentes || {}) };
-  if (!pac.endo?.datos) {
-    if (cls.has('avk') || cls.has('doac')) ant.anticoagulante = true;
-    if (cls.has('antiagregante')) ant.antiagregante = true;
-    if (cls.has('insulina')) ant.insulina = true;
-    if (['sulfonilurea', 'metformina', 'dpp4', 'sglt2', 'meglitinida', 'pioglitazona'].some((c) => cls.has(c))) ant.antidiabeticos = true;
-    if (cls.has('glp1') || pac.plan?.estado === 'activo') ant.glp1 = true;
-    if (cl.patologias?.erc) ant.renal = true;
-    if (cl.patologias?.sahos) ant.apnea = true;
-  }
-  return {
-    cobertura: '', afiliado: '', acompNombre: '', acompTel: '', motivo: '', motivoTexto: '', derivante: '', alergias: '', medicacion: (cl.meds || []).map((m) => m.nombre).join(', '),
-    ...prev, telefono: prev.telefono || perfil.telefono || '', peso: prev.peso || cl.antropo?.peso || '', talla: prev.talla || cl.antropo?.talla || '', antecedentes: ant,
-  };
-}
-
 /**
  * Sección «Endoscopia» del paciente.
  * ctx: { uid, perfil, pac, turnos, config, agenda, ocupacion, render }
@@ -391,7 +373,7 @@ function preguntarTardia(t, cfg) {
 
 export function vistaEndoPaciente(ctx) {
   const { uid, perfil, pac } = ctx;
-  if (W.uid !== uid) Object.assign(W, { uid, paso: null, d: null, pre: null, tipo: null, fecha: null, libre: null, ia: undefined, ultimo: null, ordenes: [] });
+  if (W.uid !== uid) Object.assign(W, { uid, paso: null, d: null, pre: null, tipo: null, fecha: null, libre: null, ia: undefined, ultimo: null, ordenes: [], sinOrden: false, tengoOrden: false });
   W.d ||= prellenar(perfil, pac);
   W.pre ||= JSON.parse(JSON.stringify(pac.endo?.pre || {}));
   const cfg = D.configCompleta(ctx.config);
@@ -464,7 +446,7 @@ async function anotarme(ctx, datos) {
 }
 
 function pasosEndo(actual) {
-  const items = ['Tus datos', 'Prequirúrgico', 'Turno', 'Consentimiento'];
+  const items = ['Tus datos', 'Orden y estudios', 'Turno', 'Consentimiento'];
   return h('ol.pasos-alta.pasos-endo', { style: estiloSeccion('endoscopia') }, ...items.map((t, i) => h(`li${i < actual ? '.hecho' : i === actual ? '.actual' : ''}`, h('span', i < actual ? icono('ok', { tam: 14 }) : String(i + 1)), h('em', t))));
 }
 
@@ -478,14 +460,14 @@ function portadaEndo(ctx, ir, cfg, activos) {
     h('section.endo-hero', { style: estiloSeccion('endoscopia') },
       h('div.endo-hero-txt',
         h('h2', 'Tu turno, sin filas ni llamados'),
-        h('p', 'Te pedimos tus datos, revisamos el prequirúrgico, elegís el día y, cuando tu médico lo confirma, te llega por correo el ticket con QR para presentar en Admisión.'),
+        h('p', 'Te pedimos tus datos, revisamos tu orden y los estudios previos, elegís el día y, cuando tu médico lo confirma, te llega por correo el ticket con QR para presentar en Admisión.'),
         h('div.botones',
           h('button.btn.btn--primario.btn--grande.btn--brillo', { type: 'button', onclick: () => ir('datos') }, icono('calendario', { tam: 18 }), 'Solicitar turno'),
           activos.length ? h('button.btn.btn--vidrio.btn--grande', { type: 'button', onclick: () => ir('mis') }, icono('ticket', { tam: 18 }), 'Mis turnos') : null)),
       h('div.endo-hero-ticket', { 'aria-hidden': 'true' }, h('div.mini-pase', h('span'), h('i'), h('b', 'MTR-····-····')))),
     h('ol.endo-pasos', paso(1, 'datos', 'Tus datos', 'Cobertura, acompañante, motivo y antecedentes.'),
-      paso(2, 'matraz', 'Prequirúrgico', 'Laboratorio, ECG con lectura cardiológica y valoración anestesiológica. Si te falta algo, te damos la orden firmada.'),
-      paso(3, 'calendario', 'Turno', 'Simple (alta o baja) o doble (ambas), en las fechas que abrió el médico.'),
+      paso(2, 'matraz', 'Orden y estudios previos', 'La orden del estudio que te indicaron, el laboratorio, el ECG con lectura cardiológica y la valoración anestesiológica. Si te falta un estudio previo, te damos la orden firmada.'),
+      paso(3, 'calendario', 'Turno', 'Elegís el día y la hora entre las fechas que abrió el médico.'),
       paso(4, 'editar', 'Consentimiento', 'Lo leés y firmás con el dedo. Tu médico confirma el turno y te llegan la preparación y el ticket.')),
     hayFechas ? null : aviso('info', 'Por ahora no hay fechas abiertas. Podés adelantar los pasos 1 y 2: cuando el médico abra fechas, vas a poder elegir.'));
 }
@@ -504,14 +486,7 @@ function pasoDatos(ctx, ir) {
   const motivo = h('div.campo.campo--ancho', { role: 'group', 'aria-labelledby': 'endo-motivos' }, h('label', { id: 'endo-motivos' }, 'Motivo del estudio', h('span.req', ' *')),
     h('small.ayuda', 'Podés marcar más de uno. Si te hacés endoscopia alta y colonoscopia, marcá los de las dos.'),
     fichas(E.MOTIVOS, mot, (k, on) => { mot[k] = on; d.motivos = E.MOTIVOS.map(([m]) => m).filter((m) => mot[m]); d.motivo = d.motivos[0] || ''; }));
-  const cualOstomia = h('div.campo.cual-ostomia', h('label', { for: 'endo-ostomia' }, '¿Qué operación te hicieron?', h('span.req', ' *')),
-    h('select', { id: 'endo-ostomia', onchange: (e) => { d.ostomia = e.target.value; } }, h('option', { value: '' }, 'Elegí una opción'), ...Object.entries(OSTOMIAS).map(([k, o]) => h('option', { value: k, selected: d.ostomia === k }, o.nombre))),
-    h('small.ayuda', 'Cambia la preparación: según la operación hay que sumar enemas. Suele figurar en el resumen de internación.'));
-  const verOstomia = () => { cualOstomia.style.display = d.antecedentes.ostomia ? '' : 'none'; };
-  verOstomia();
-  const ant = h('div.campo.campo--ancho', h('label', 'Marcá lo que corresponda'),
-    fichas(E.ANTECEDENTES.map(([k, t]) => [k, t, ['anticoagulante', 'antiagregante', 'embarazo', 'glp1', 'ostomia'].includes(k)]), d.antecedentes, (k, on) => { d.antecedentes[k] = on; if (k === 'ostomia') verOstomia(); }), cualOstomia,
-    Object.keys(d.antecedentes).some((k) => d.antecedentes[k]) && !ctx.pac.endo?.datos ? h('small.ayuda', 'Marcamos algunas opciones a partir de tu ficha de Metria: revisalas.') : null);
+  const salud = cuestionario(d, { quien: quienDe(ctx.perfil), onCambio: () => revisar() });
   const btn = h('button.btn.btn--primario.btn--grande', { type: 'submit' }, 'Continuar', icono('flechaDer', { tam: 18 }));
   const form = h('form.endo-form', { novalidate: true },
     tarjeta('Cobertura y contacto', { icono: 'usuario', seccion: 'endoscopia' }, h('div.grid-form',
@@ -523,26 +498,36 @@ function pasoDatos(ctx, ir) {
     tarjeta('Acompañante', { icono: 'usuarios', seccion: 'endoscopia' },
       aviso('info', 'Es obligatorio: después de la sedación no podés irte solo/a ni manejar.'),
       h('div.grid-form', f('Nombre y apellido', 'acompNombre', { maxlength: 80 }, { requerido: true }), f('Teléfono', 'acompTel', { type: 'tel', maxlength: 25 }, { requerido: true }))),
-    tarjeta('Motivo y salud', { icono: 'corazon', seccion: 'endoscopia' }, h('div.grid-form',
+    tarjeta('Por qué te lo hacés', { icono: 'endoscopio', seccion: 'endoscopia' }, h('div.grid-form',
       motivo,
-      h('div.campo.campo--ancho', h('label', { for: 'endo-mot' }, 'Contanos brevemente (opcional)'), h('textarea#endo-mot', { rows: 2, maxlength: 300, value: d.motivoTexto || '', oninput: (e) => { d.motivoTexto = e.target.value; } })),
-      f('Peso', 'peso', { type: 'number', maxlength: 5 }, { sufijo: 'kg' }), f('Talla', 'talla', { type: 'number', maxlength: 3 }, { sufijo: 'cm' }),
-      ant,
-      h('div.campo.campo--ancho', h('label', { for: 'endo-med' }, 'Medicación que tomás'), h('textarea#endo-med', { rows: 2, maxlength: 300, value: d.medicacion || '', oninput: (e) => { d.medicacion = e.target.value; } })),
-      f('Alergias', 'alergias', { maxlength: 200, placeholder: 'Ninguna' }))),
-    err, h('div.botones.endo-nav', h('button.btn.btn--suave', { type: 'button', onclick: () => ir('inicio') }, 'Volver'), btn));
+      h('div.campo.campo--ancho', h('label', { for: 'endo-mot' }, 'Contanos brevemente (opcional)'), h('textarea#endo-mot', { rows: 2, maxlength: 300, value: d.motivoTexto || '', oninput: (e) => { d.motivoTexto = e.target.value; } })))),
+    tarjeta('Tu salud', { icono: 'corazon', seccion: 'endoscopia' },
+      h('p.ayuda', 'Con esto el equipo prepara tu estudio y tu sedación. Respondé todo: si algo no lo sabés, elegí «No lo sé» y lo vemos juntos.'), salud.el),
+    err, h('div.falta-boton', { 'aria-live': 'polite' }), h('div.botones.endo-nav', h('button.btn.btn--suave', { type: 'button', onclick: () => ir('inicio') }, 'Volver'), btn));
+  /** Lo que falta para seguir: [qué, adónde ir]. El botón queda apagado hasta que no falte nada. */
+  const pendientes = () => {
+    const a = (sel) => () => { const x = form.querySelector(sel); x?.scrollIntoView({ block: 'center', behavior: 'smooth' }); x?.focus({ preventScroll: true }); }, n = salud.faltan().length;
+    return [
+      !d.cobertura?.trim() ? ['tu obra social o prepaga', a('[name=cobertura]')] : null,
+      String(d.telefono || '').replace(/\D/g, '').length < 8 ? ['tu teléfono', a('[name=telefono]')] : null,
+      !d.acompNombre?.trim() ? ['el nombre de tu acompañante', a('[name=acompNombre]')] : null,
+      String(d.acompTel || '').replace(/\D/g, '').length < 8 ? ['el teléfono de tu acompañante', a('[name=acompTel]')] : null,
+      !E.motivosDe(d).length ? ['el motivo del estudio', a('.fichas .ficha')] : null,
+      n ? [`${n} ${n === 1 ? 'respuesta' : 'respuestas'} de «Tu salud»`, () => salud.irAFalta()] : null,
+    ].filter(Boolean);
+  };
+  function revisar() {
+    const p = pendientes(), l = form.querySelector('.falta-boton');
+    btn.disabled = !!p.length;
+    l.replaceChildren(...(p.length ? [h('span', `Falta${/^\d/.test(p[0][0]) && !/^1 /.test(p[0][0]) ? 'n' : ''} ${p[0][0]}${p.length > 1 ? ` y ${p.length - 1} dato${p.length > 2 ? 's' : ''} más` : ''}.`), h('button.btn-link', { type: 'button', onclick: p[0][1] }, 'Completar')] : []));
+  }
+  form.addEventListener('input', revisar); form.addEventListener('change', revisar); form.addEventListener('click', () => setTimeout(revisar));
+  revisar();
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const p = [
-      !d.cobertura?.trim() ? 'Indicá tu obra social o prepaga (o «Particular»).' : null,
-      String(d.telefono || '').replace(/\D/g, '').length < 8 ? 'Revisá tu teléfono.' : null,
-      !d.acompNombre?.trim() || String(d.acompTel || '').replace(/\D/g, '').length < 8 ? 'Completá el nombre y el teléfono de tu acompañante.' : null,
-      !E.motivosDe(d).length ? 'Marcá al menos un motivo del estudio.' : null,
-      d.antecedentes.ostomia && !d.ostomia ? 'Decinos qué operación te hicieron (si no sabés, elegí «no sé qué operación fue»).' : null,
-    ].filter(Boolean);
-    if (p.length) { err.textContent = p[0]; return; }
+    if (pendientes().length) { revisar(); return; }
     btn.disabled = true;
-    try { await D.guardarEndoPaciente(ctx.uid, { datos: d }); ir('pre'); }
+    try { await D.guardarEndoPaciente(ctx.uid, { datos: d }, ctx.perfil); ir('pre'); }
     catch (er) { console.error(er); err.textContent = 'No se pudo guardar. Intentá de nuevo.'; btn.disabled = false; }
   });
   return form;
@@ -551,21 +536,22 @@ function pasoDatos(ctx, ir) {
 /* ---------- Paso 2: prequirúrgico ---------- */
 function pasoPre(ctx, ir, cfg) {
   const pre = W.pre;
+  const sinSed = W.tipo === 'rsc' && !cfg.rscSedacion; // la rectoscopia sin sedación no necesita estudios previos
   const resumen = h('div.pre-resumen');
   const pintarResumen = () => {
-    const ev = E.evaluarPrequirurgico(pre, B().ahora(), cfg.validez);
-    resumen.replaceChildren(ev.completo
-      ? h('div.pre-ok', h('span.pre-ok-ico.latido', icono('okCirculo', { tam: 30 })), h('div', h('strong', '¡Tenés todo el prequirúrgico!'), h('p', 'Ya podés elegir tu turno.')),
+    const ev = E.evaluarPrequirurgico(pre, B().ahora(), cfg.validez), sinResp = sinSed ? [] : ev.faltan.filter((i) => i.estado === 'sin-responder');
+    const orden = W.tipo && (!faltaOrdenNueva().length || W.sinOrden), queda = [W.tipo ? null : 'elegir el estudio', orden ? null : 'la orden del estudio', ...sinResp.map((i) => i.nombre.toLowerCase())].filter(Boolean);
+    const listo = sinSed || ev.completo;
+    resumen.replaceChildren(!queda.length && listo
+      ? h('div.pre-ok', h('span.pre-ok-ico.latido', icono('okCirculo', { tam: 30 })), h('div', h('strong', W.sinOrden && faltaOrdenNueva().length ? 'Ya podés elegir tu turno' : '¡Tenés todo!'), h('p', W.sinOrden && faltaOrdenNueva().length ? 'Acordate de subir la orden: tu médico la necesita para confirmarlo.' : 'Ya podés elegir tu turno.')),
         h('button.btn.btn--primario.btn--grande.btn--brillo', { type: 'button', onclick: guardarY('turno') }, 'Elegir turno', icono('flechaDer', { tam: 18 })))
       : h('div.pre-falta',
-        h('strong', ev.faltan.some((i) => i.estado === 'sin-responder') ? 'Respondé los tres puntos para seguir' : `Te falta: ${ev.faltan.map((i) => i.nombre.toLowerCase()).join(', ')}`),
-        h('ul', ...ev.faltan.filter((i) => i.estado !== 'sin-responder').map((i) => h('li', h('strong', i.nombre), ` — ${i.texto}`))),
-        !cfg.rscSedacion ? h('p.ayuda', '¿Solo te indicaron una rectoscopia (rectosigmoidoscopia)? Se hace sin sedación y no necesita prequirúrgico: ',
-          h('button.btn-link', { type: 'button', onclick: async () => { W.soloRsc = true; W.tipo = 'rsc'; W.libre = null; try { await D.guardarEndoPaciente(ctx.uid, { pre }); } catch { /* */ } ir('turno'); } }, 'elegir turno de rectoscopia')) : null,
+        h('strong', !W.tipo ? 'Elegí el estudio para seguir' : queda.length ? `Te queda: ${queda.join(', ')}` : `Te falta: ${ev.faltan.map((i) => i.nombre.toLowerCase()).join(', ')}`),
+        queda.length ? null : h('ul', ...ev.faltan.map((i) => h('li', h('strong', i.nombre), ` — ${i.texto}`))),
         // 10-11: «Guardar y volver después» siempre que ya respondió los tres (antes, con el apto negado o la fecha a medias, no había cómo salir)
-        !ev.faltan.some((i) => i.estado === 'sin-responder') ? h('div.botones',
-          ev.pedir.length ? h('button.btn.btn--primario', { type: 'button', onclick: guardarY('ordenes') }, icono('texto', { tam: 16 }), ev.pedir.length === 1 ? 'Generar mi orden' : `Generar mis ${ev.pedir.length} órdenes`) : null,
-          h('button.btn.btn--suave', { type: 'button', onclick: guardarY('inicio', 'Guardamos tus respuestas. Volvé cuando tengas todo.') }, 'Guardar y volver después')) : null));
+        !sinResp.length && !listo ? h('div.botones',
+          ev.pedir.length ? h('button.btn.btn--primario', { type: 'button', onclick: guardarY('ordenes') }, icono('texto', { tam: 16 }), ev.pedir.length === 1 ? 'Generar la orden del estudio previo' : `Generar las órdenes de los ${ev.pedir.length} estudios previos`) : null,
+          h('button.btn.btn--suave', { type: 'button', onclick: guardarY('inicio', W.ordenes?.length ? 'Guardamos tus respuestas. La orden del estudio la subís cuando vuelvas a pedir el turno.' : 'Guardamos tus respuestas. Volvé cuando tengas todo.') }, 'Guardar y volver después')) : null));
   };
   const guardarY = (paso, msg) => async () => {
     try { await D.guardarEndoPaciente(ctx.uid, { pre }); if (msg) toast(msg, 'ok', 5000); ir(paso); } catch { toast('No se pudo guardar', 'error'); }
@@ -578,7 +564,7 @@ function pasoPre(ctx, ir, cfg) {
     // (antes se recreaba con cada tecla, el año quedaba en «0002» y la pantalla se rompía).
     const pintar = () => {
       const est = E.evaluarPrequirurgico(pre, B().ahora(), cfg.validez).items.find((i) => i.id === r.id);
-      estado.replaceChildren(chip(est.texto, { ok: 'ok', falta: 'peligro', vencido: 'peligro', 'no-apto': 'peligro', 'sin-informe': 'aviso', incompleto: 'aviso', 'sin-responder': 'neutro' }[est.estado], est.estado === 'ok' ? 'okCirculo' : 'reloj'));
+      if (est.estado === 'sin-responder') estado.replaceChildren(); else estado.replaceChildren(chip(est.texto, { ok: 'ok', falta: 'peligro', vencido: 'peligro', 'no-apto': 'peligro', 'sin-informe': 'aviso', incompleto: 'aviso', 'sin-responder': 'neutro' }[est.estado], est.estado === 'ok' ? 'okCirculo' : 'reloj'));
       caja.classList.toggle('req--ok', est.estado === 'ok');
       caja.classList.toggle('req--falta', ['falta', 'vencido', 'no-apto', 'sin-informe'].includes(est.estado));
     };
@@ -604,8 +590,12 @@ function pasoPre(ctx, ir, cfg) {
   };
   pintarResumen();
   return h('div.endo-pre',
-    h('p.endo-intro', 'Para hacer el estudio con sedación necesitás estos tres requisitos. Si te falta alguno o está vencido, marcalo y te generamos la orden firmada por el médico.'),
-    h('div.reqs', ...E.REQUISITOS.map(tarjetaReq)),
+    h('h3.endo-sub', '¿Qué estudio te indicaron?'),
+    h('div.tipos.tipos--chicos', ...Object.values(E.ESTUDIOS).map((e) => h('button.tipo', { type: 'button', 'aria-pressed': W.tipo === e.id, style: { '--c1': e.c1, '--c2': e.c2 },
+      onclick: () => { if (W.tipo === e.id) return; document.activeElement?.blur?.(); W.tipo = e.id; W.libre = null; ctx.render(); } }, h('strong', e.corto), h('span', e.nombre)))),
+    W.tipo ? h('h3.endo-sub', 'Lo que necesitás') : null,
+    W.tipo ? h('p.endo-intro', sinSed ? 'Se hace sin sedación: alcanza con la orden.' : 'Si te falta un estudio previo o está vencido, marcalo y te generamos la orden firmada por el médico.') : null,
+    W.tipo ? h('div.reqs.reqs--4', tarjetaOrdenNueva(ctx, pintarResumen), ...(sinSed ? [] : E.REQUISITOS.map(tarjetaReq))) : null,
     resumen,
     h('div.botones.endo-nav', h('button.btn.btn--suave', { type: 'button', onclick: () => ir('datos') }, icono('flechaIzq', { tam: 16 }), 'Tus datos')));
 }
@@ -640,7 +630,7 @@ function pasoOrdenes(ctx, ir, cfg) {
     h('div.ordenes-vista', hojas),
     h('section.recordatorio', icono('reloj', { tam: 22 }),
       h('div', h('strong', 'Volvé a ingresar cuando tengas todo'), h('p', 'Entrás con tu correo y el código de siempre: tus respuestas quedan guardadas. Cargás la fecha de cada estudio y elegís el turno.'))),
-    h('div.botones.endo-nav', h('button.btn.btn--suave', { type: 'button', onclick: () => ir('pre') }, icono('flechaIzq', { tam: 16 }), 'Volver al prequirúrgico'), h('button.btn.btn--primario', { type: 'button', onclick: () => ir('inicio') }, 'Listo')));
+    h('div.botones.endo-nav', h('button.btn.btn--suave', { type: 'button', onclick: () => ir('pre') }, icono('flechaIzq', { tam: 16 }), 'Volver a orden y estudios'), h('button.btn.btn--primario', { type: 'button', onclick: () => ir('inicio') }, 'Listo')));
 }
 
 /* ---------- Paso 3: elegir turno ---------- */
@@ -680,22 +670,35 @@ const filaOrden = (o, { ver, quitar, elegir }) => h('li.orden-fila', icono('arch
   h('button.btn-link', { type: 'button', onclick: ver }, 'Ver'), quitar ? h('button.btn-link.btn-peligro', { type: 'button', onclick: quitar }, 'Quitar') : null);
 
 /** Mientras saca el turno: las órdenes quedan en memoria y se suben recién cuando el turno existe. */
-function tarjetaOrdenNueva(ctx) {
-  W.ordenes ||= [];
-  const doble = W.tipo === 'doble';
-  const lista = W.ordenes.map((o) => ({ ...o, para: doble ? o.para : W.tipo }));
-  const falta = E.ordenFalta({ tipo: W.tipo, ordenMedica: { ...lista } });
-  return tarjeta('Orden o pedido médico', { icono: 'archivo', seccion: 'endoscopia', clase: 'orden-card', extra: chip(!falta.length ? 'Cargada' : lista.length ? `Falta la de ${falta.map(nombrePara).join(' y ')}` : 'Falta cargarla', falta.length ? 'aviso' : 'ok') },
-    h('p', doble ? 'Subí la orden de tu VEDA y tu VCC: puede ser una sola con las dos o una de cada una.' : `Subí la orden donde te indican la ${E.ESTUDIOS[W.tipo].corto}.`, ' Tu médico la mira antes de confirmar el turno.'),
-    lista.length ? h('ul.orden-lista', ...lista.map((o, i) => filaOrden(o, {
-      ver: () => verOrden(`Orden de ${nombrePara(o.para)}`, async () => o.blob),
-      quitar: () => { W.ordenes.splice(i, 1); ctx.render(); },
-      elegir: doble ? segmentado(PARA.map(([valor, texto]) => ({ valor, texto })), o.para, (v) => { W.ordenes[i].para = v; document.activeElement?.blur?.(); ctx.render(); }, { etiqueta: '¿De qué estudio es esta orden?', pequeno: true }) : null,
-    }))) : null,
-    lista.length < E.MAX_ORDENES && (falta.length || !lista.length) ? botonOrden(lista.length ? 'Agregar otra orden' : 'Subir foto o PDF de la orden', (o) => {
-      W.ordenes.push({ blob: o.blob, nombre: o.nombre, tamano: o.blob.size, para: falta.length === 1 && doble ? falta[0] : 'doble' }); ctx.render();
-    }) : null,
-    falta.length ? h('p.ayuda', '¿No la tenés a mano? Podés pedir el turno igual y subirla después desde «Mis turnos».') : null);
+/** De qué estudios falta la orden en el turno que se está pidiendo. */
+const listaOrdenNueva = () => (W.ordenes ||= []).map((o) => ({ ...o, para: W.tipo === 'doble' ? o.para : W.tipo }));
+const faltaOrdenNueva = () => E.ordenFalta({ tipo: W.tipo, ordenMedica: { ...listaOrdenNueva() } });
+/** La orden del estudio, junto a la analítica, el ECG y la valoración anestésica (24-12-2026). */
+function tarjetaOrdenNueva(ctx, alCambiar = () => {}) {
+  const doble = W.tipo === 'doble', lista = listaOrdenNueva(), falta = faltaOrdenNueva();
+  if (!falta.length) W.sinOrden = false;
+  const cuerpo = h('div.req-detalle'), estado = h('div.req-estado');
+  const caja = h(`article.req.orden-req${!falta.length ? '.req--ok' : ''}`, { style: { '--c1': '#2563eb', '--c2': '#06b6d4' } },
+    h('header.req-cab', h('span.req-ico', icono('archivo', { tam: 22 })), h('div', h('strong', 'Orden del estudio'), h('small', doble ? 'Donde te indican la VEDA y la VCC: una con las dos o una de cada una' : `Donde te indican la ${E.ESTUDIOS[W.tipo].corto}`))),
+    lista.length ? null : segmentado([{ valor: 'si', texto: 'La tengo', icono: 'ok' }, { valor: 'no', texto: 'No la tengo', icono: 'x' }], W.sinOrden ? 'no' : W.tengoOrden ? 'si' : null, (v) => { W.sinOrden = v === 'no'; W.tengoOrden = v === 'si'; pintar(); alCambiar(); }, { etiqueta: 'Orden del estudio' }),
+    cuerpo, estado);
+  function pintar() {
+    const puede = lista.length ? falta.length && lista.length < E.MAX_ORDENES : W.tengoOrden;
+    cuerpo.replaceChildren(...[
+      lista.length ? h('ul.orden-lista', ...lista.map((o, i) => filaOrden(o, {
+        ver: () => verOrden(`Orden de ${nombrePara(o.para)}`, async () => o.blob),
+        quitar: () => { document.activeElement?.blur?.(); W.ordenes.splice(i, 1); W.tengoOrden = true; ctx.render(); },
+        elegir: doble ? segmentado(PARA.map(([valor, texto]) => ({ valor, texto })), o.para, (v) => { W.ordenes[i].para = v; document.activeElement?.blur?.(); ctx.render(); }, { etiqueta: '¿De qué estudio es esta orden?', pequeno: true }) : null,
+      }))) : null,
+      puede ? botonOrden(lista.length ? `Subir la de ${falta.map(nombrePara).join(' y ')}` : 'Subir foto o PDF', (o) => {
+        W.ordenes.push({ blob: o.blob, nombre: o.nombre, tamano: o.blob.size, para: falta.length === 1 && doble ? falta[0] : 'doble' }); document.activeElement?.blur?.(); ctx.render();
+      }) : null,
+      falta.length && lista.length ? h('button.btn-link', { type: 'button', onclick: () => { W.sinOrden = true; pintar(); alCambiar(); } }, 'La otra la subo después') : null,
+      W.sinOrden ? h('p.ayuda', 'Podés pedir el turno igual y subirla después. Tu médico la necesita para confirmarlo.') : null].filter(Boolean));
+    estado.replaceChildren(!falta.length ? chip('Cargada', 'ok', 'okCirculo') : lista.length ? chip(`Falta la de ${falta.map(nombrePara).join(' y ')}`, 'aviso', 'reloj') : W.sinOrden ? chip('La subís después', 'aviso', 'reloj') : W.tengoOrden ? chip('Falta subirla', 'aviso', 'reloj') : '');
+  }
+  pintar();
+  return caja;
 }
 
 /** En «Mis turnos»: ver, quitar o subir la orden de un turno ya pedido. */
@@ -718,20 +721,20 @@ function tarjetaOrdenTurno(ctx, id, t) {
     }))) : null);
 }
 
+/** Edad y sexo: cambian qué se pregunta y el riesgo. */
+const quienDe = (perfil) => ({ sexo: perfil?.sexo, edad: calcEdad(perfil?.fechaNac, new Date(B().ahora())) });
+/** Quien había cargado sus datos antes de las preguntas de salud, las completa antes de elegir turno. */
+const faltaSalud = (ctx) => { const d = ctx.pac.endo?.datos || {}; return !d.cobertura || !E.motivosDe(d).length || !completitud(d, quienDe(ctx.perfil)).completo; };
+
 function pasoTurno(ctx, ir, cfg) {
+  if (faltaSalud(ctx)) { W.paso = 'datos'; return pasoDatos(ctx, ir); }
   const ev = E.evaluarPrequirurgico(ctx.pac.endo?.pre, B().ahora(), cfg.validez);
-  const soloRsc = !ev.completo && W.soloRsc && !cfg.rscSedacion;
-  if (!ev.completo && !soloRsc) { W.paso = 'pre'; return pasoPre(ctx, ir, cfg); }
-  if (soloRsc) W.tipo = 'rsc';
+  if (!W.tipo || (!ev.completo && !(W.tipo === 'rsc' && !cfg.rscSedacion))) { W.paso = 'pre'; return pasoPre(ctx, ir, cfg); }
   const ahora = B().ahora();
   const fechas = E.fechasAbiertas(ctx.agenda, { ahora });
-  const tipos = h('div.tipos', ...Object.values(E.ESTUDIOS).filter((e) => !soloRsc || e.id === 'rsc').map((e) => h('button.tipo', {
-    type: 'button', 'aria-pressed': W.tipo === e.id, style: { '--c1': e.c1, '--c2': e.c2 },
-    onclick: () => { W.tipo = e.id; W.libre = null; ctx.render(); },
-  }, h('span.tipo-badge', e.simple ? 'Turno simple' : 'Turno doble'), h('strong', e.corto), h('span', e.nombre), h('small', `Dura ${e.dura}`))));
+  const est = E.ESTUDIOS[W.tipo];
   let cuerpo;
-  if (!W.tipo) cuerpo = h('p.endo-intro', 'Elegí qué estudio te indicaron.');
-  else if (!fechas.length) cuerpo = vacio('calendario', 'No hay fechas abiertas', 'Anotate en la lista de espera: cuando el médico abra fechas te ofrecemos el primer lugar por correo.', ctx.espera ? null : h('button.btn.btn--primario', { type: 'button', onclick: () => anotarme(ctx, { tipo: W.tipo }) }, icono('reloj', { tam: 16 }), 'Anotarme en la lista de espera'));
+  if (!fechas.length) cuerpo = vacio('calendario', 'No hay fechas abiertas', 'Anotate en la lista de espera: cuando el médico abra fechas te ofrecemos el primer lugar por correo.', ctx.espera ? null : h('button.btn.btn--primario', { type: 'button', onclick: () => anotarme(ctx, { tipo: W.tipo }) }, icono('reloj', { tam: 16 }), 'Anotarme en la lista de espera'));
   else {
     const conLugar = fechas.map((f) => ({ f, libres: E.horariosLibres(ctx.agenda[f], ctx.ocupacion?.[f], W.tipo, { ahora, fecha: f }) }));
     if (!W.fecha || !conLugar.find((x) => x.f === W.fecha && x.libres.length)) W.fecha = conLugar.find((x) => x.libres.length)?.f || null;
@@ -751,16 +754,16 @@ function pasoTurno(ctx, ir, cfg) {
       sel && !ctx.espera ? h('p.ayuda.espera-link', '¿Ninguna fecha te sirve? ', h('button.btn-link', { type: 'button', onclick: () => anotarme(ctx, { tipo: W.tipo }) }, 'Anotate en la lista de espera'), ' y te avisamos si se libera un lugar.') : null);
   }
   return h('div.endo-turno',
-    h('h3.endo-sub', '¿Qué estudio te vas a hacer?'), tipos, W.tipo ? tarjetaOrdenNueva(ctx) : null, cuerpo,
+    h('div.endo-elegido', { style: { '--c1': est.c1, '--c2': est.c2 } }, h('strong', est.corto), h('span', `${est.simple ? 'Turno simple' : 'Turno doble'} · dura ${est.dura}`)), cuerpo,
     h('div.botones.endo-nav',
-      h('button.btn.btn--suave', { type: 'button', onclick: () => ir('pre') }, icono('flechaIzq', { tam: 16 }), 'Prequirúrgico'),
+      h('button.btn.btn--suave', { type: 'button', onclick: () => ir('pre') }, icono('flechaIzq', { tam: 16 }), 'Orden y estudios'),
       h('button.btn.btn--primario.btn--grande', { type: 'button', disabled: !(W.tipo && W.fecha && W.libre), onclick: () => { W.ia = undefined; ir('docs'); } }, 'Continuar', icono('flechaDer', { tam: 18 }))));
 }
 
 /* ---------- Paso 4: consentimiento, preparación y firma ---------- */
 function pasoDocs(ctx, ir, cfg) {
+  if (faltaSalud(ctx)) { W.paso = 'datos'; return pasoDatos(ctx, ir); }
   if (!W.tipo || !W.fecha || !W.libre) { W.paso = 'turno'; return pasoTurno(ctx, ir, cfg); }
-  if (W.tipo !== 'rsc') W.soloRsc = false;
   const perfil = ctx.perfil;
   const turno = { tipo: W.tipo, fecha: W.fecha, hora: W.libre.hora };
   const datos = ctx.pac.endo?.datos || W.d;
@@ -801,7 +804,7 @@ function pasoDocs(ctx, ir, cfg) {
       const envio = { uid: ctx.uid, t, id: r.id, paciente: `${perfil.nombre} ${perfil.apellido}`, config: ctx.config, email: perfil.email };
       mandarCorreo({ ...envio, tipo: 'turno', docs, encolar: true }); // la confirmación queda lista para que el médico la apruebe
       mandarCorreo({ ...envio, tipo: 'pedido', aprobadas: seccionesAviso('pedido', { ...t, faltaOrden: !W.ordenes?.length }) });
-      const ordenes = W.ordenes || []; W.ordenes = [];
+      const ordenes = W.ordenes || []; W.ordenes = []; W.sinOrden = W.tengoOrden = false;
       (async () => { for (const o of ordenes) await D.subirOrden(ctx.uid, r.id, t, o); })()
         .catch((e) => { console.warn(e); toast('El turno quedó pedido, pero la orden médica no se pudo subir. Subila desde «Mis turnos».', 'error', 10000); });
       W.tipo = W.fecha = W.libre = W.reemplaza = null; W.enEspera = false;
@@ -818,7 +821,7 @@ function pasoDocs(ctx, ir, cfg) {
   return h('div.endo-docs-paso',
     h('div.turno-elegido', { style: { '--c1': e.c1, '--c2': e.c2 } }, icono('calendario', { tam: 22 }), h('div', h('strong', `${e.corto} · ${E.fechaLarga(W.fecha)} · ${E.hora(W.libre.hora)} h`), h('small', `Presentate a las ${docs.presentarse}`)),
       h('button.btn-link', { type: 'button', onclick: () => ir('turno') }, 'Cambiar')),
-    E.ordenFalta({ tipo: W.tipo, ordenMedica: { ...(W.ordenes || []).map((o) => ({ para: W.tipo === 'doble' ? o.para : W.tipo })) } }).length ? tarjetaOrdenNueva(ctx) : null,
+    E.ordenFalta({ tipo: W.tipo, ordenMedica: { ...(W.ordenes || []).map((o) => ({ para: W.tipo === 'doble' ? o.para : W.tipo })) } }).length && !W.sinOrden ? tarjetaOrdenNueva(ctx) : null,
     bloqueDocs(docs, W.ia),
     tarjeta('Consentimiento informado', { icono: 'editar', seccion: 'endoscopia', extra: chip('Ley 26.529', 'neutro', 'escudo') },
       h('div.consentimiento-caja', textoConsentimiento(docs)),
@@ -986,7 +989,7 @@ export async function pantallaEstadoTurno(codigo, { onEntrar }) {
 
 /* ======================= MÉDICO ======================= */
 
-const M = { tab: 'turnos', dia: null, buscar: '', abiertos: new Map(), control: new Map(), mas: new Map() }; // qué tarjeta, qué control y qué «Más opciones» están abiertos
+const M = { tab: 'turnos', dia: null, buscar: '', abiertos: new Map(), control: new Map(), mas: new Map(), riesgo: new Map() }; // qué tarjeta, qué control y qué «Más opciones» están abiertos
 
 /**
  * Sección «Endoscopia» del médico.
@@ -1059,7 +1062,7 @@ const cerrarEnvios = (ctx, id) => D.cerrarGemelos(D.enviosDeTurno(ctx.envios, id
 /** Por qué pidió el estudio el paciente: lo que marcó y lo que escribió. */
 const lineaMotivos = (t) => {
   const l = E.motivosDe(t.datos), txt = t.datos?.motivoTexto;
-  return l.length ? h('p.turno-motivos', h('strong', l.length > 1 ? 'Motivos del estudio: ' : 'Motivo del estudio: '), E.textoMotivos(t.datos), txt ? h('span', ` «${txt}»`) : null) : null;
+  return l.length ? h('p.turno-motivos', h('strong', l.length > 1 ? 'Motivos del estudio: ' : 'Motivo del estudio: '), E.textoMotivos(t.datos), t.datos.motivoOrden ? h('small', ' (según la orden)') : null, txt ? h('span', ` «${txt}»`) : null) : null;
 };
 
 /** Valida el pedido: el turno pasa a «Confirmado» y recién ahí sale el correo con el ticket y la preparación. */
@@ -1316,10 +1319,21 @@ function anillo(ctls) {
 const guardando = (fn) => async (ev) => { const b = ev.currentTarget; b.disabled = true; try { await fn(); } catch (e) { console.error(e); toast('No se pudo guardar. Revisá la conexión.', 'error'); } b.disabled = false; };
 const accion = (ic, texto, onclick, clase = 'btn--suave') => h(`button.btn.${clase}`, { type: 'button', onclick }, icono(ic, { tam: 16 }), texto);
 
+/** El médico confirma o corrige el motivo con la orden a la vista. De acá sale la prioridad. */
+function motivoOrden(x) {
+  const sel = Object.fromEntries(E.motivosDe(x.t.datos).map((k) => [k, true])), falta = h('p.ayuda', { 'aria-live': 'polite' });
+  const lista = () => E.MOTIVOS.map(([k]) => k).filter((k) => sel[k]);
+  const ver = () => { si.disabled = !lista().length; falta.textContent = lista().length ? '' : 'Marcá al menos un motivo.'; };
+  const si = h('button.btn.btn--primario', { type: 'button', onclick: guardando(async () => { await D.motivoSegunOrden(x.pac, x.id, lista()); m.cerrar(); toast('Motivo guardado: la prioridad ya está actualizada', 'ok'); }) }, icono('ok', { tam: 16 }), 'Guardar motivo');
+  const m = modal({ titulo: 'Motivo según la orden', ancho: 560, cuerpo: h('div', h('p', 'Marcá lo que pide la orden médica. Vale sobre lo que marcó el paciente y define la prioridad.'), fichas(E.MOTIVOS, sel, (k, on) => { sel[k] = on; ver(); }), falta),
+    acciones: [h('button.btn.btn--suave', { type: 'button', onclick: () => m.cerrar() }, 'Volver'), si] });
+  ver();
+}
+
 /** Qué se puede hacer desde cada control (se abre al tocarlo). */
 function accionesControl(c, x, ctx, fc, grande) { // grande: texto del botón principal, para no repetirlo acá
   const { t } = x;
-  if (c.id === 'orden') return Object.entries(t.ordenMedica || {}).map(([o, m], _, l) => accion('archivo', l.length > 1 ? `Ver orden de ${nombrePara(m.para)}` : 'Ver orden médica', () => verOrden(`Orden de ${nombrePara(m.para)} · ${t.paciente?.n || 'Paciente'}`, () => D.traerOrden(x.pac, x.id, o))));
+  if (c.id === 'orden') return [...Object.entries(t.ordenMedica || {}).map(([o, m], _, l) => accion('archivo', l.length > 1 ? `Ver orden de ${nombrePara(m.para)}` : 'Ver orden médica', () => verOrden(`Orden de ${nombrePara(m.para)} · ${t.paciente?.n || 'Paciente'}`, () => D.traerOrden(x.pac, x.id, o)))), ...(E.turnoActivo(t) ? [accion('editar', t.datos?.motivoOrden ? 'Cambiar el motivo' : 'Confirmar el motivo con la orden', () => motivoOrden(x))] : [])];
   if (c.id === 'admision' && !ctx.config?.claveAdmision && c.estado !== 'ok') return [accion('candado', 'Elegir la clave de Admisión', () => { M.tab = 'config'; ctx.render(); })];
   if (c.id !== 'cons') return [];
   const vale = ['pedido', 'confirmado', 'admitido', 'realizado'].includes(t.estado);
@@ -1362,7 +1376,7 @@ function tarjetaTurno(x, ctx, { conFecha = false, abierta = false } = {}) {
   const todos = E.controlesTurno(t, { config: cfg, ahora: B().ahora() });
   // Terminado: solo sigue importando el consentimiento, si quedó sin completar
   const ctls = t.estado === 'realizado' ? todos.filter((c) => c.id === 'cons' && c.estado !== 'ok') : t.estado === 'cancelado' ? [] : todos;
-  const { graves, notas } = E.separarAlertas(t.alertas);
+  const rg = riesgoCon(riesgoTurno({ ...x, fila: ctx.indice?.[x.pac] }), ctx.textos?.[x.pac]?.riesgo), { graves, notas } = alertasDe(t, rg);
   const el = h('article.tt', { style: colorSala(t.tipo), 'data-turno': k });
   const cambiar = (foco) => { pintar(); el.querySelector(`[data-f="${foco}"]`)?.focus({ preventScroll: true }); };
   const alternar = (mapa, foco, v) => { mapa.set(k, v); cambiar(foco); };
@@ -1380,7 +1394,7 @@ function tarjetaTurno(x, ctx, { conFecha = false, abierta = false } = {}) {
     const [txt, tono] = resumen();
     return h('button.tt-cab', { type: 'button', 'aria-expanded': String(ab), 'data-f': 'cab', onclick: () => alternar(M.abiertos, 'cab', !ab) },
       h('span.tt-hora', h('strong.num', E.hora(t.hora)), conFecha ? h('small', E.fechaCorta(t.fecha)) : null),
-      h('span.tt-quien', h('strong', t.paciente?.n || 'Paciente'), h('small', h('b.tt-est', e.corto), t.paciente?.edad ? ` · ${t.paciente.edad} años` : ''), h('small', { class: `tt-res tt-res--${tono || 'n'}` }, !ab && graves.length ? h('i.tt-ojo', { title: 'Tiene una alerta clínica' }, icono('alerta', { tam: 15 })) : null, txt)),
+      h('span.tt-quien', h('strong', t.paciente?.n || 'Paciente'), h('small', h('b.tt-est', e.corto), t.paciente?.edad ? ` · ${t.paciente.edad} años` : ''), h('small', { class: `tt-res tt-res--${tono || 'n'}` }, !ab && !rg.nivel && graves.length ? h('i.tt-ojo', { title: 'Tiene una alerta clínica' }, icono('alerta', { tam: 15 })) : null, txt)),
       ['pedido', 'confirmado', 'admitido', 'suspendido'].includes(t.estado) ? anillo(todos) : null, h('span.tt-flecha', icono('chevronAbajo', { tam: 18 })));
   }
   function controles(grande) {
@@ -1417,6 +1431,7 @@ function tarjetaTurno(x, ctx, { conFecha = false, abierta = false } = {}) {
     const receta = recetaDelTurno(x, ctx), paso = pasoSiguiente(x, ctx, hoy, { ctls: todos, fc, receta, informe });
     const enBoton = !!paso.btn && paso.btn === receta.accion;
     el.replaceChildren(...[cabeza(true), h('div.tt-cuerpo', ...[
+      vivoRiesgo(t) ? panelRiesgo(rg, { pre: t.pre, abierto: M.riesgo.get(k) ?? rg.nivel >= 3, alAbrir: (v) => M.riesgo.set(k, v), aviso: avisoFicha(ctx.indice?.[x.pac]?.re, rg) }) : null,
       graves.length ? h('div.tt-alerta', { role: 'note' }, icono('alerta', { tam: 20 }), h('ul', ...graves.map((a) => h('li', a)))) : null,
       lineaMotivos(t), notas.length ? h('p.tt-nota', h('strong', 'Tené en cuenta: '), notas.join(' · ')) : null,
       controles(paso.btn?.textContent),
@@ -1428,6 +1443,13 @@ function tarjetaTurno(x, ctx, { conFecha = false, abierta = false } = {}) {
   pintar();
   return el;
 }
+/** Riesgo del paciente con lo que respondió al pedir ese turno. */
+const riesgoTurno = (x) => evaluarRiesgo({ datos: x.t.datos || {}, edad: x.t.paciente?.edad ?? calcEdad(x.fila?.nac, new Date(B().ahora())), sexo: x.fila?.sx || null });
+const vivoRiesgo = (t) => ['pedido', 'confirmado', 'admitido', 'suspendido'].includes(t.estado);
+/** Lo que ya dice el riesgo no se repite como alerta suelta: quedan las alergias (salvo que el panel venga abierto y ya las muestre) y lo de la preparación. */
+const alertasDe = (t, rg) => { const a = E.separarAlertas(t.alertas); return vivoRiesgo(t) && rg.nivel ? { graves: rg.nivel < 3 ? a.graves.filter((g) => /alergia/i.test(g)) : [], notas: a.notas.filter((n) => /^(Elegí vos|Preparación cambiada)/.test(n) || !/GLP-1/.test(n)) } : a; };
+const avisoFicha = (re, rg) => (re?.n && re.n !== rg.nivel ? h('p.rg-falta', 'El paciente cambió su ficha después de pedir este turno. Ahora: ', luz(re.n, { chico: true }), '. El detalle está en «Más opciones» → «Ficha».') : null);
+
 /** Los turnos del día en orden de horario; los terminados, al final. Hoy, el próximo ya viene abierto. */
 function listaDia(ctx, lista, hoy) {
   if (!lista.length) return h('p.ayuda', 'Sin turnos ese día.');
@@ -1459,6 +1481,9 @@ const organo = (tipo) => h('span.ag-org', ...(tipo === 'doble' ? ['veda', 'vcc']
 /** Lo que se lee a la derecha de cada turno: [palabra, tono]. */
 const ESTADO_AG = { pedido: ['Por confirmar', 'aviso'], suspendido: ['Suspendido', 'peligro'], admitido: ['En sala', 'info'], realizado: ['Hecho', 'hecho'] };
 
+/** Un horario tomado sin turno (quedó de uno borrado o cancelado a medias) no lo puede pedir nadie: se suelta con un toque. */
+const botonLiberar = (ctx, dia, horas) => h('button.btn-link', { type: 'button', onclick: guardando(async () => { const n = await D.liberarCupos(dia, horas); toast(n ? 'Horario libre: ya se puede pedir' : 'Ese horario tiene un turno: no se tocó', n ? 'ok' : 'info'); }) }, horas.length > 1 ? 'Liberar horarios' : 'Liberar horario');
+
 /** Agenda del día como tablero de sala: riel de horarios, órgano a estudiar, alerta clínica y si el paciente está listo. */
 function grillaDia(ctx, dia, todos) {
   const ag = ctx.agenda?.[dia], cupos = E.cuposDe(ag), ahora = B().ahora(), hoy = hoyISO(ahora), cfg = D.configCompleta(ctx.config);
@@ -1467,20 +1492,23 @@ function grillaDia(ctx, dia, todos) {
   const f = new Date(ahora), min = f.getHours() * 60 + f.getMinutes(), dura = +ag.minutos || 30;
   const tono = (x) => ESTADO_AG[x.t.estado]?.[1] || (E.controlesTurno(x.t, { config: cfg, ahora }).every((c) => c.estado === 'ok') ? 'ok' : 'falta');
   const filas = [];
-  for (const c of cupos) { const u = filas.at(-1); if (ocup[c] && u?.id === ocup[c]) u.cupos.push(c); else filas.push({ id: ocup[c] || null, cupos: [c] }); }
-  const libres = cupos.filter((c) => !ocup[c]).length;
+  // También los turnos dados con otro horario o duración: si la fecha se volvió a abrir distinta, ya no caen justo en un cupo
+  const tomados = new Set(E.cuposTomados(ag, ocup)), horas = [...new Set([...cupos.filter((c) => ocup[c] || !tomados.has(c)), ...Object.keys(ocup)])].sort();
+  for (const c of horas) { const u = filas.at(-1); if (ocup[c] && u?.id === ocup[c]) u.cupos.push(c); else filas.push({ id: ocup[c] || null, cupos: [c] }); }
+  const sueltos = new Set(E.cuposSueltos(ocup, dia, ctx.turnos)), libres = cupos.length - tomados.size;
   const fila = ({ id, cupos: cs }) => {
     const x = porId[id], c = cs[0], fin = E.aMin(cs.at(-1)) + dura, ya = dia === hoy && min >= E.aMin(c) && min < fin, paso = dia < hoy || (dia === hoy && min >= fin);
     const hora = h('span.ag-hora', h('strong.num', E.hora(c)), cs.length > 1 ? h('small', `a ${E.hora(E.deMin(fin))}`) : null, ya ? h('small.ag-ahora', 'Ahora') : null);
     if (!id) return h('div.celda.ag-fila.ag-fila--libre', { class: ya ? 'ag-fila--ya' : '', 'data-cupo': c }, hora, h('span.ag-punto'), h('span.ag-vacio', paso ? 'Sin turno' : 'Libre'));
-    if (!x) return h('div.ag-fila.ag-fila--libre', hora, h('span.ag-punto'), h('span.ag-vacio', 'Ocupado'));
+    if (!x || sueltos.has(c)) return h('div.ag-fila.ag-fila--libre', hora, h('span.ag-punto'), h('span.ag-vacio', 'Tomado, sin turno ', botonLiberar(ctx, dia, cs)));
     const { t } = x, e = E.ESTUDIOS[t.tipo], tn = tono(x), ctls = E.controlesTurno(t, { config: cfg, ahora }), faltan = ctls.filter((k) => k.estado !== 'ok').length;
-    const graves = E.separarAlertas(t.alertas).graves.map((a) => a.split(/[:(]/)[0].trim()), motivo = E.textoMotivos(t.datos);
+    const rg = riesgoCon(riesgoTurno({ ...x, fila: ctx.indice?.[x.pac] }), ctx.textos?.[x.pac]?.riesgo), graves = alertasDe(t, rg).graves.map((a) => a.split(/[:(]/)[0].trim()), motivo = E.textoMotivos(t.datos);
     const mueve = ['pedido', 'confirmado'].includes(t.estado) && t.fecha >= hoy;
     const palabra = ESTADO_AG[t.estado]?.[0] || (faltan ? `Falta${faltan > 1 ? 'n' : ''} ${faltan}` : 'Listo');
     const el = h(`button.celda.ag-fila.ag-fila--${tn}${mueve ? '.celda--mueve' : ''}`, { type: 'button', class: ya ? 'ag-fila--ya' : '', style: colorSala(t.tipo), 'aria-label': `${E.hora(c)}, ${t.paciente?.n || 'Paciente'}, ${e.nombre}, ${palabra}${graves.length ? `. Alerta: ${graves.join(', ')}` : ''}`, onclick: () => verTarjeta(x, ctx) },
       hora, organo(t.tipo),
       h('span.ag-pac', h('strong', t.paciente?.n || 'Paciente'), h('small', h('b', e.corto), t.paciente?.edad ? ` · ${t.paciente.edad} años` : '', motivo ? ` · ${motivo}` : ''),
+        vivoRiesgo(t) && rg.nivel ? luz(rg.nivel, { chico: true }) : null,
         graves.length && t.estado !== 'realizado' ? h('small.ag-alerta', icono('alerta', { tam: 14 }), graves.join(' · ')) : null),
       h('span.ag-est', h('i', icono(tn === 'ok' || tn === 'hecho' ? 'ok' : tn === 'peligro' ? 'x' : tn === 'info' ? 'pulso' : 'reloj', { tam: 14 })), palabra));
     if (mueve) arrastrable(el, x, ctx, dia);
@@ -1777,7 +1805,7 @@ function tabAgenda(ctx) {
       fechas.length ? h('ul.agenda-lista', ...fechas.map((fe) => {
         const dia = ctx.agenda[fe];
         const cupos = E.cuposDe(dia);
-        const ocup = Object.keys(ctx.ocupacion?.[fe] || {}).length;
+        const ocup = E.cuposTomados(dia, ctx.ocupacion?.[fe]).length, sueltos = E.cuposSueltos(ctx.ocupacion?.[fe], fe, ctx.turnos);
         return h('li', { class: dia.cerrada ? 'cerrada' : '' },
           h('div', h('strong', E.fechaLarga(fe)), h('small', dia.cerrada ? 'Cerrada' : `${E.hora(dia.desde)} a ${E.hora(dia.hasta)} · cupos de ${dia.minutos} min`)),
           dia.cerrada ? chip('Cerrada', 'neutro') : h('div.agenda-barra', { title: `${ocup} de ${cupos.length} cupos ocupados` }, h('i', { style: { width: `${cupos.length ? (ocup / cupos.length) * 100 : 0}%` } }), h('span.num', `${ocup}/${cupos.length}`)),
@@ -1786,7 +1814,8 @@ function tabAgenda(ctx) {
             const movidos = await D.cerrarFecha(fe, { agenda: ctx.agenda, ocupacion: JSON.parse(JSON.stringify(ctx.ocupacion || {})), turnos: ctx.turnos, ahora });
             toast(`Fecha cerrada${movidos.length ? ` · ${movidos.filter((m) => m.nuevo).length} reprogramado(s), ${movidos.filter((m) => !m.nuevo).length} suspendido(s)` : ''}`, 'ok', 7000);
             for (const x of movidos) await avisarMovido({ ...x, t: { ...x.t, motivo: 'El consultorio cerró la agenda de ese día' } }, x.nuevo, ctx);
-          } }, 'Cerrar'));
+          } }, 'Cerrar'),
+          sueltos.length ? h('div.cupo-suelto', h('span', `${sueltos.map(E.hora).join(' y ')} h: figura${sueltos.length > 1 ? 'n' : ''} tomado${sueltos.length > 1 ? 's' : ''}, pero no ${sueltos.length > 1 ? 'tienen' : 'tiene'} ningún turno.`), botonLiberar(ctx, fe, sueltos)) : null);
       })) : h('p.ayuda', 'No hay fechas abiertas.')));
 }
 

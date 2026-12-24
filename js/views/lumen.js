@@ -11,14 +11,14 @@ const verFecha = (iso) => iso.split('-').reverse().join('/');
 
 /** rol 'paciente' abre los informes; rol 'medico' ve cuáles hay y los puede sumar, pero la llave es solo del paciente. */
 export function tarjetaEndoscopias({ pac, rol, lumen, llaves = {}, turnos }) {
-  ponerAlDia(pac, lumen);
+  ponerAlDia(pac, lumen, llaves);
   const lista = endoscopias(lumen, turnos), ahora = backend().ahora(), esPac = rol === 'paciente';
   return tarjeta(esPac ? 'Tus endoscopías' : 'Endoscopías', { icono: 'endoscopio', seccion: 'endoscopia' },
     lista.length ? h('div.endo-cuenta', h('strong.num', String(lista.length)), h('span', lista.length === 1 ? 'estudio' : 'estudios'),
       h('div.endo-tipos', ...cuentaPorTipo(lista).map(([k, n]) => chip(`${TIPOS_LUMEN[k]}: ${n}`, 'neutro')))) : vacio('endoscopio', 'Todavía no hay endoscopías', esPac ? 'Cuando te hagas una, sumala con el QR del papel que te dieron.' : 'Se suman con el QR del informe de LUMEN.'),
     lista.length ? h('ul.endo-lista', ...lista.map((x) => fila(x))) : null,
     h('button.btn.btn--suave', { type: 'button', onclick: () => sumar(pac, rol, lumen) }, icono('qr', { tam: 16 }), 'Sumar con el QR del informe'),
-    esPac && lista.some((x) => x.id) ? h('p.ayuda', 'El informe se abre en LUMEN, la app de la Unidad de Endoscopia, y te pide el DNI. En Metria quedan solo qué estudio fue, la fecha y tu próximo control.') : null);
+    esPac && lista.some((x) => x.id) ? h('p.ayuda', 'El informe se abre en LUMEN, la app de la Unidad de Endoscopia, y te pide el DNI. En Metria quedan qué estudio fue, la fecha, tu próximo control y el tratamiento sugerido.') : null);
 
   function fila(x) {
     const vencio = x.vence && x.vence < ahora;
@@ -73,7 +73,7 @@ export function sumar(pac, rol, lumen, enlace = null) {
     const dia = h('input', { type: 'date', id: 'lumen-fecha', max: hoy, value: c.fecha || (c.dia ? aISO(c.dia) : ''), oninput: () => ver() });
     const btn = h('button.btn.btn--primario', { type: 'button', onclick: async () => {
       btn.disabled = true;
-      try { await sumarEstudio(pac, e, { tipo: tipo.value, fecha: dia.value, vence: c.vence, control: c.control, muestras: c.muestras }, rol); m.cerrar(); toast('Estudio sumado a la lista', 'ok'); }
+      try { await sumarEstudio(pac, e, { tipo: tipo.value, fecha: dia.value, vence: c.vence, control: c.control, muestras: c.muestras, urgente: c.urgente, cifrado: c.cifrado }, rol); m.cerrar(); toast('Estudio sumado a la lista', 'ok'); }
       catch (er) { console.error(er); toast('No se pudo guardar. Revisá la conexión.', 'error'); btn.disabled = false; }
     } }, 'Sumar a la lista');
     const falta = h('p.ayuda');

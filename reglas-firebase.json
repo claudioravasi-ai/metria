@@ -1,0 +1,549 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "medicos": {
+      ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && ((auth.uid === $uid && auth.token.pac !== true) || (auth != null && auth.token.email_verified === true && auth.token.email === 'claudioravasi@outlook.com'))",
+        ".validate": "newData.hasChildren(['nombre', 'apellido', 'matricula', 'email', 'especialidad'])",
+        "nombre": {
+          ".validate": "newData.isString() && newData.val().length <= 80"
+        },
+        "apellido": {
+          ".validate": "newData.isString() && newData.val().length <= 80"
+        },
+        "especialidad": {
+          ".validate": "newData.isString() && newData.val().length <= 80"
+        },
+        "email": {
+          ".validate": "newData.isString() && newData.val().length <= 120"
+        },
+        "demoTitular": {
+          ".validate": false
+        },
+        "matricula": {
+          ".validate": "newData.hasChildren(['tipo', 'numero']) && (newData.child('tipo').val() === 'MN' || newData.child('tipo').val() === 'MP') && newData.child('numero').isString() && newData.child('numero').val().matches(/^[0-9]{3,8}$/)"
+        }
+      }
+    },
+    "medicosEstado": {
+      ".read": "(auth != null && auth.token.email_verified === true && auth.token.email === 'claudioravasi@outlook.com')",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "(auth != null && auth.token.email_verified === true && auth.token.email === 'claudioravasi@outlook.com') || (auth != null && auth.uid === $uid && !data.exists() && newData.val() === 'pendiente')",
+        ".validate": "newData.val() === 'pendiente' || newData.val() === 'aprobado' || newData.val() === 'suspendido'"
+      }
+    },
+    "pacientes": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || (auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')))",
+        "perfil": {
+          ".write": "auth != null && (auth.uid === $uid || (auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')))",
+          ".validate": "newData.hasChildren(['nombre', 'apellido', 'dni', 'fechaNac', 'sexo', 'email', 'consentimiento'])",
+          "dni": {
+            ".validate": "newData.isString() && newData.val().matches(/^[0-9]{7,9}$/) && (!data.exists() || data.val() === newData.val() || (auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')))"
+          },
+          "sexo": {
+            ".validate": "newData.val() === 'F' || newData.val() === 'M'"
+          },
+          "fechaNac": {
+            ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)"
+          },
+          "nombre": {
+            ".validate": "newData.isString() && newData.val().length <= 80"
+          },
+          "apellido": {
+            ".validate": "newData.isString() && newData.val().length <= 80"
+          },
+          "email": {
+            ".validate": "newData.isString() && newData.val().length <= 120"
+          },
+          "telefono": {
+            ".validate": "newData.isString() && newData.val().length <= 25"
+          },
+          "consentimiento": {
+            ".validate": "newData.hasChildren(['version', 'fecha']) && (data.exists() || newData.child('fecha').val() === now)"
+          }
+        },
+        "clinica": {
+          ".write": "auth != null && (auth.uid === $uid || (auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')))"
+        },
+        "mediciones": {
+          "$id": {
+            ".write": "auth != null && !data.exists() && (auth.uid === $uid || (auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')))",
+            ".validate": "newData.hasChildren(['fecha', 'peso'])"
+          }
+        },
+        "plan": {
+          ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+          ".validate": "newData.hasChildren(['farmaco', 'inicio', 'estado', 'indicadoPor'])"
+        },
+        "tolerancia": {
+          "$id": {
+            ".write": "auth != null && auth.uid === $uid && !data.exists()",
+            ".validate": "newData.hasChildren(['fecha'])"
+          }
+        },
+        "$otro": {
+          ".write": false
+        },
+        ".write": "(auth != null && auth.token.email_verified === true && auth.token.email === 'claudioravasi@outlook.com') && !newData.exists()",
+        "endo": {
+          ".write": "auth != null && (auth.uid === $uid || (auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')))"
+        }
+      }
+    },
+    "indice": {
+      ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+      "$uid": {
+        ".write": "auth != null && (auth.uid === $uid || (auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')))",
+        ".validate": "newData.hasChildren(['n'])"
+      }
+    },
+    "verificados": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || (auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')))",
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))"
+      }
+    },
+    "evaluaciones": {
+      "$uid": {
+        ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+        "$id": {
+          ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) && !data.exists()",
+          ".validate": "newData.hasChildren(['texto', 'por', 'cuando']) && newData.child('por').val() === auth.uid"
+        },
+        ".write": "(auth != null && auth.token.email_verified === true && auth.token.email === 'claudioravasi@outlook.com') && !newData.exists()"
+      }
+    },
+    "estudios": {
+      ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+      "$pac": {
+        ".read": "auth != null && auth.uid === $pac",
+        "$id": {
+          ".write": "((auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) && (root.child('verificados').child($pac).exists() || !newData.exists())) || (auth != null && auth.uid === $pac && data.exists() && !newData.exists() && ((data.child('descargadoEn').exists() && data.child('descargadoEn').val() + 259200000 <= now) || data.child('subidoEn').val() + 2592000000 <= now || (data.child('descargas').exists() && data.child('descargas').val() >= 3)))",
+          ".validate": "newData.hasChildren(['titulo', 'mime', 'tamano', 'partes', 'subidoEn', 'subidoPor'])",
+          "descargas": {
+            ".write": "auth != null && auth.uid === $pac && (auth.token.pac === true || auth.token.email_verified === true) && newData.isNumber() && newData.val() === (data.exists() ? data.val() + 1 : 1) && newData.val() <= 3"
+          },
+          "descargadoEn": {
+            ".write": "auth != null && auth.uid === $pac && (auth.token.pac === true || auth.token.email_verified === true) && !data.exists() && newData.val() === now"
+          },
+          "subidoEn": {
+            ".validate": "!data.exists() ? newData.val() === now : newData.val() === data.val()"
+          },
+          "bosquejo": {
+            ".validate": "newData.isString() && newData.val().length <= 20000"
+          },
+          "titulo": {
+            ".validate": "newData.isString() && newData.val().length <= 120"
+          },
+          "nota": {
+            ".validate": "newData.isString() && newData.val().length <= 300"
+          }
+        },
+        ".write": "(auth != null && auth.token.email_verified === true && auth.token.email === 'claudioravasi@outlook.com') && !newData.exists()"
+      }
+    },
+    "estudiosArchivos": {
+      "$pac": {
+        "$id": {
+          ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) || (auth != null && auth.uid === $pac && (auth.token.pac === true || auth.token.email_verified === true) && (root.child('estudios').child($pac).child($id).exists() && root.child('estudios').child($pac).child($id).child('subidoEn').val() + 2592000000 > now && !((root.child('estudios').child($pac).child($id).child('descargas').exists() && root.child('estudios').child($pac).child($id).child('descargas').val() >= 3)) && (!root.child('estudios').child($pac).child($id).child('descargadoEn').exists() || root.child('estudios').child($pac).child($id).child('descargadoEn').val() + 259200000 > now)))",
+          ".write": "((auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) && (root.child('verificados').child($pac).exists() || !newData.exists())) || (auth != null && auth.uid === $pac && !newData.exists() && root.child('estudios').child($pac).child($id).exists() && ((root.child('estudios').child($pac).child($id).child('descargadoEn').exists() && root.child('estudios').child($pac).child($id).child('descargadoEn').val() + 259200000 <= now) || root.child('estudios').child($pac).child($id).child('subidoEn').val() + 2592000000 <= now || (root.child('estudios').child($pac).child($id).child('descargas').exists() && root.child('estudios').child($pac).child($id).child('descargas').val() >= 3)))",
+          "$parte": {
+            ".validate": "newData.isString() && newData.val().length <= 600000"
+          }
+        },
+        ".write": "(auth != null && auth.token.email_verified === true && auth.token.email === 'claudioravasi@outlook.com') && !newData.exists()"
+      }
+    },
+    "estudiosVenc": {
+      ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+      "$pac": {
+        "$id": {
+          ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) || (auth != null && auth.uid === $pac && ((!data.exists() && newData.val() === now && root.child('estudios').child($pac).child($id).exists()) || (data.exists() && !newData.exists() && (data.val() + 259200000 <= now || (root.child('estudios').child($pac).child($id).child('descargas').exists() && root.child('estudios').child($pac).child($id).child('descargas').val() >= 3) || root.child('estudios').child($pac).child($id).child('subidoEn').val() + 2592000000 <= now))))"
+        },
+        ".write": "(auth != null && auth.token.email_verified === true && auth.token.email === 'claudioravasi@outlook.com') && !newData.exists()"
+      }
+    },
+    "auditoria": {
+      "$pac": {
+        ".read": "auth != null && (auth.uid === $pac || (auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')))",
+        "$id": {
+          ".write": "auth != null && !data.exists() && (auth.uid === $pac || (auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')))",
+          ".validate": "newData.child('quien').val() === auth.uid && newData.child('cuando').val() === now && newData.child('accion').isString()"
+        }
+      }
+    },
+    "compartidos": {
+      "$tok": {
+        ".read": "(data.child('listo').val() === true && data.child('vence').val() > now) || (auth != null && data.child('pac').val() === auth.uid)",
+        ".write": "auth != null && ((!data.exists() && newData.child('pac').val() === auth.uid && newData.child('listo').val() === false && root.child('estudios').child(auth.uid).child(newData.child('estudio').val()).exists()) || (data.exists() && data.child('pac').val() === auth.uid && (!newData.exists() || newData.child('pac').val() === auth.uid)) || (!newData.exists() && (auth != null && auth.token.email_verified === true && auth.token.email === 'claudioravasi@outlook.com')))",
+        ".validate": "newData.hasChildren(['pac', 'estudio', 'vence', 'creado', 'partes', 'sal', 'iv', 'ivMeta', 'metaCif']) && newData.child('partes').isNumber() && newData.child('partes').val() <= 80",
+        "vence": {
+          ".validate": "newData.isNumber() && (data.exists() ? newData.val() === data.val() : newData.val() <= now + 259260000)"
+        },
+        "creado": {
+          ".validate": "!data.exists() ? newData.val() === now : newData.val() === data.val()"
+        },
+        "estudio": {
+          ".validate": "newData.isString() && (!data.exists() || newData.val() === data.val())"
+        },
+        "listo": {
+          ".validate": "newData.isBoolean()"
+        },
+        "metaCif": {
+          ".validate": "newData.isString() && newData.val().length <= 4000"
+        },
+        "vistas": {
+          "$v": {
+            ".write": "!data.exists() && root.child('compartidos').child($tok).child('listo').val() === true && root.child('compartidos').child($tok).child('vence').val() > now",
+            ".validate": "newData.val() === now"
+          }
+        }
+      }
+    },
+    "compartidosArchivos": {
+      "$tok": {
+        ".read": "(root.child('compartidos').child($tok).child('listo').val() === true && root.child('compartidos').child($tok).child('vence').val() > now) || (auth != null && root.child('compartidos').child($tok).child('pac').val() === auth.uid)",
+        ".write": "auth != null && (root.child('compartidos').child($tok).child('pac').val() === auth.uid || (!newData.exists() && (auth != null && auth.token.email_verified === true && auth.token.email === 'claudioravasi@outlook.com')))",
+        "$i": {
+          ".validate": "newData.isString() && newData.val().length <= 600000"
+        }
+      }
+    },
+    "compartidosPac": {
+      "$pac": {
+        ".read": "auth != null && (auth.uid === $pac || (auth != null && auth.token.email_verified === true && auth.token.email === 'claudioravasi@outlook.com'))",
+        ".write": "auth != null && (auth.uid === $pac || (!newData.exists() && (auth != null && auth.token.email_verified === true && auth.token.email === 'claudioravasi@outlook.com')))"
+      }
+    },
+    "historial": {
+      ".read": "(auth != null && auth.token.email_verified === true && auth.token.email === 'claudioravasi@outlook.com')",
+      "$id": {
+        ".write": "auth != null && !data.exists() && newData.exists()",
+        ".validate": "newData.child('quien').val() === auth.uid && newData.child('cuando').val() === now && newData.child('accion').isString() && newData.child('accion').val().length <= 40 && newData.child('nombre').isString() && newData.child('nombre').val().length <= 120 && newData.child('rol').isString() && (!newData.child('pacNombre').exists() || (newData.child('pacNombre').isString() && newData.child('pacNombre').val().length <= 140)) && (!newData.child('estudioTitulo').exists() || (newData.child('estudioTitulo').isString() && newData.child('estudioTitulo').val().length <= 120)) && (!newData.child('detalle').exists() || (newData.child('detalle').isString() && newData.child('detalle').val().length <= 120))"
+      }
+    },
+    "solicitudes": {
+      ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+      "$pac": {
+        ".read": "auth != null && auth.uid === $pac",
+        "$id": {
+          ".write": "auth != null && ((auth.uid === $pac && !data.exists()) || (auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')))",
+          ".validate": "newData.hasChildren(['tipo', 'cuando', 'estado']) && newData.child('texto').val().length <= 1000"
+        },
+        ".write": "(auth != null && auth.token.email_verified === true && auth.token.email === 'claudioravasi@outlook.com') && !newData.exists()"
+      }
+    },
+    "endoConfig": {
+      ".read": "auth != null",
+      ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))"
+    },
+    "agendaEndo": {
+      ".read": "auth != null",
+      "$fecha": {
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+        ".validate": "$fecha.matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)"
+      }
+    },
+    "ocupacionEndo": {
+      ".read": "auth != null",
+      "$fecha": {
+        "$hora": {
+          ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) || (auth != null && ((!data.exists() && newData.isString() && newData.parent().parent().parent().child('turnosEndo').child(auth.uid).child(newData.val()).exists()) || (data.exists() && !newData.exists() && root.child('turnosEndo').child(auth.uid).child(data.val()).exists())))",
+          ".validate": "newData.isString() && $hora.matches(/^[0-9]{4}$/)"
+        }
+      }
+    },
+    "turnosEndo": {
+      ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+      "$pac": {
+        ".read": "auth != null && auth.uid === $pac",
+        ".write": "(auth != null && auth.token.email_verified === true && auth.token.email === 'claudioravasi@outlook.com') && !newData.exists()",
+        "$id": {
+          ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) || (auth != null && auth.uid === $pac && !data.exists() && newData.child('estado').val() === 'pedido' && !newData.child('firmasCons').exists() && newData.parent().parent().parent().child('ocupacionEndo').child(newData.child('fecha').val()).child(newData.child('hora').val()).val() === $id)",
+          ".validate": "newData.hasChildren(['codigo', 'tipo', 'fecha', 'hora', 'estado'])",
+          "estado": {
+            ".write": "auth != null && auth.uid === $pac && data.exists() && newData.val() === 'cancelado'"
+          },
+          "historial": {
+            "$h": {
+              ".write": "auth != null && auth.uid === $pac && !data.exists()"
+            }
+          },
+          "autorizado": {
+            ".write": "auth != null && auth.uid === $pac && !data.exists() && newData.val() === now && newData.parent().child('estado').exists()"
+          },
+          "cancelacion": {
+            ".write": "auth != null && auth.uid === $pac && !data.exists() && newData.parent().child('estado').val() === 'cancelado'",
+            ".validate": "newData.child('medica').isBoolean() && (newData.child('medica').val() === false || (newData.child('razon').isString() && newData.child('razon').val().length <= 200))"
+          },
+          "autorizadoPor": {
+            ".write": "auth != null && auth.uid === $pac && !data.exists() && newData.val() === 'paciente' && newData.parent().child('estado').exists()"
+          },
+          "firmasCons": {
+            "$quien": {
+              ".validate": "$quien.matches(/^(medico|presencial)$/) && newData.hasChildren(['nombre', 'fecha', 'sello', 'huellaTexto'])",
+              "firma": {
+                ".validate": "newData.isString() && newData.val().length <= 60000"
+              }
+            }
+          },
+          "ordenMedica": {
+            ".write": "auth != null && auth.uid === $pac && (auth.token.pac === true || auth.token.email_verified === true) && data.exists() && !newData.exists()",
+            "$o": {
+              ".write": "auth != null && auth.uid === $pac && (auth.token.pac === true || auth.token.email_verified === true) && (!newData.exists() || (!data.exists() && (root.child('turnosEndo').child($pac).child($id).child('estado').val() === 'pedido' || root.child('turnosEndo').child($pac).child($id).child('estado').val() === 'confirmado' || root.child('turnosEndo').child($pac).child($id).child('estado').val() === 'suspendido')))",
+              ".validate": "$o.matches(/^o[0-3]$/) && newData.hasChildren(['nombre', 'tamano', 'para', 'subida']) && newData.child('nombre').isString() && newData.child('nombre').val().length <= 90 && newData.child('tamano').isNumber() && newData.child('para').val().matches(/^(veda|vcc|rsc|doble)$/) && newData.child('subida').val() <= now"
+            }
+          },
+          "consentimiento": {
+            "firma": {
+              ".validate": "newData.isString() && newData.val().length <= 60000"
+            },
+            "texto": {
+              ".validate": "newData.isString() && newData.val().length <= 12000"
+            },
+            "huella": {
+              ".validate": "newData.isString() && newData.val().matches(/^[0-9a-f]{64}$/)"
+            }
+          }
+        }
+      }
+    },
+    "ordenMedicaArchivos": {
+      "$pac": {
+        ".write": "(auth != null && auth.token.email_verified === true && auth.token.email === 'claudioravasi@outlook.com') && !newData.exists()",
+        "$id": {
+          ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) || (auth != null && auth.uid === $pac && (auth.token.pac === true || auth.token.email_verified === true))",
+          ".write": "((auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) || (auth != null && auth.uid === $pac && (auth.token.pac === true || auth.token.email_verified === true))) && !newData.exists()",
+          "$o": {
+            ".write": "auth != null && auth.uid === $pac && (auth.token.pac === true || auth.token.email_verified === true) && (!newData.exists() || (!data.exists() && (root.child('turnosEndo').child($pac).child($id).child('estado').val() === 'pedido' || root.child('turnosEndo').child($pac).child($id).child('estado').val() === 'confirmado' || root.child('turnosEndo').child($pac).child($id).child('estado').val() === 'suspendido')))",
+            ".validate": "$o.matches(/^o[0-3]$/) && newData.isString() && newData.val().length <= 420000"
+          }
+        }
+      }
+    },
+    "estadoTurno": {
+      "$codigo": {
+        ".read": "$codigo.matches(/^MTR-[2-9A-Z]{4}-[2-9A-Z]{4}$/)",
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) || (auth != null && !data.exists() && newData.child('estado').val() === 'pedido' && newData.parent().parent().child('turnosEndo').child(auth.uid).child(newData.child('t').val()).exists())",
+        ".validate": "newData.hasChildren(['t', 'estado', 'fecha', 'hora'])",
+        "autorizado": {
+          ".write": "auth != null && root.child('turnosEndo').child(auth.uid).child(data.parent().child('t').val()).exists() && newData.val() === true"
+        },
+        "estado": {
+          ".write": "auth != null && root.child('turnosEndo').child(auth.uid).child(data.parent().child('t').val()).exists() && newData.val() === 'cancelado'"
+        },
+        "actualizado": {
+          ".write": "auth != null && root.child('turnosEndo').child(auth.uid).child(data.parent().child('t').val()).exists() && newData.val() === now"
+        }
+      }
+    },
+    "contadorRecetas": {
+      ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+      "$anio": {
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) && newData.val() === (data.exists() ? data.val() + 1 : 1)",
+        ".validate": "$anio.matches(/^20[0-9]{2}$/) && newData.isNumber()"
+      }
+    },
+    "recetasPrep": {
+      ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+      "$pac": {
+        ".read": "auth != null && auth.uid === $pac && (auth.token.pac === true || auth.token.email_verified === true)",
+        ".write": "(auth != null && auth.token.email_verified === true && auth.token.email === 'claudioravasi@outlook.com') && !newData.exists()",
+        "$id": {
+          ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) && newData.exists() && ((!data.exists() && newData.child('estado').val() === 'preparada' && newData.child('creado').val() === now && newData.child('num').val() === newData.parent().parent().parent().child('contadorRecetas').child(newData.child('anio').val() + '').val() && (!root.child('contadorRecetas').child(newData.child('anio').val() + '').exists() || root.child('contadorRecetas').child(newData.child('anio').val() + '').val() < newData.child('num').val())) || data.child('estado').val() === 'preparada' || (data.child('estado').val() === 'emitida' && newData.child('estado').val() === 'anulada' && newData.child('sello').val() === data.child('sello').val() && newData.child('prep').val() === data.child('prep').val()))",
+          ".validate": "newData.hasChildren(['n', 'num', 'anio', 'turno', 'estado', 'prep', 'via', 'creado']) && newData.child('n').val().matches(/^RP-20[0-9]{2}-[0-9]{6}$/) && newData.child('estado').val().matches(/^(preparada|emitida|anulada)$/) && newData.child('via').val().matches(/^(digital|osef)$/) && (!data.exists() || (newData.child('n').val() === data.child('n').val() && newData.child('num').val() === data.child('num').val() && newData.child('turno').val() === data.child('turno').val() && newData.child('creado').val() === data.child('creado').val())) && (newData.child('estado').val() !== 'emitida' || (newData.hasChildren(['sello', 'emitida', 'entregada', 'medico', 'matricula']) && (newData.child('via').val() === 'digital' || (newData.child('via').val() === 'osef' && newData.child('externo').isString() && newData.child('archivo').exists()))))",
+          "transcripta": {
+            ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) && !data.exists() && newData.val() === now && root.child('recetasPrep').child($pac).child($id).child('estado').val() === 'emitida'"
+          },
+          "descargada": {
+            ".write": "auth != null && auth.uid === $pac && (auth.token.pac === true || auth.token.email_verified === true) && !data.exists() && newData.val() === now && root.child('recetasPrep').child($pac).child($id).child('estado').val() === 'emitida'"
+          },
+          "comprada": {
+            ".write": "auth != null && auth.uid === $pac && (auth.token.pac === true || auth.token.email_verified === true) && !data.exists() && newData.val() === now && root.child('recetasPrep').child($pac).child($id).child('estado').val() === 'emitida'"
+          }
+        }
+      }
+    },
+    "recetasPrepArchivos": {
+      "$pac": {
+        ".write": "(auth != null && auth.token.email_verified === true && auth.token.email === 'claudioravasi@outlook.com') && !newData.exists()",
+        "$id": {
+          ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) || (auth != null && auth.uid === $pac && (auth.token.pac === true || auth.token.email_verified === true) && root.child('recetasPrep').child($pac).child($id).child('estado').val() === 'emitida')",
+          ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) && root.child('recetasPrep').child($pac).child($id).exists() && (newData.exists() ? root.child('recetasPrep').child($pac).child($id).child('estado').val() === 'preparada' : root.child('recetasPrep').child($pac).child($id).child('estado').val() !== 'emitida')",
+          ".validate": "newData.child('a').isString() && newData.child('a').val().length <= 1450000"
+        }
+      }
+    },
+    "mensajes": {
+      "$pac": {
+        ".read": "(auth != null && auth.uid === $pac) || (auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+        ".write": "(auth != null && auth.token.email_verified === true && auth.token.email === 'claudioravasi@outlook.com') && !newData.exists()",
+        "$id": {
+          ".write": "!data.exists() && ((auth != null && auth.uid === $pac && newData.child('de').val() === 'paciente' && root.child('mensajesEstado').child($pac).child('acepto').exists()) || ((auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) && newData.child('de').val() === 'medico'))",
+          ".validate": "newData.hasChildren(['de', 'texto', 't']) && newData.child('texto').isString() && newData.child('texto').val().length > 0 && newData.child('texto').val().length <= 600 && newData.child('t').val() === now"
+        }
+      }
+    },
+    "mensajesEstado": {
+      ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+      "$pac": {
+        ".read": "auth != null && auth.uid === $pac",
+        ".write": "(auth != null && auth.uid === $pac) || (auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+        "n": { ".validate": "newData.isString() && newData.val().length <= 160" },
+        "de": { ".validate": "newData.val() === 'paciente' || newData.val() === 'medico'" },
+        "ultimo": { ".validate": "newData.isNumber()" },
+        "acepto": { ".validate": "newData.isNumber()" },
+        "paraMedico": { ".validate": "newData.isBoolean()" },
+        "paraPaciente": { ".validate": "newData.isBoolean()" },
+        "$otro": { ".validate": false }
+      }
+    },
+    "estudiosLumen": {
+      ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+      "$pac": {
+        ".read": "(auth != null && auth.uid === $pac) || (auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) && !newData.exists()",
+        "$id": {
+          ".write": "(auth != null && auth.uid === $pac) || (auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+          ".validate": "newData.hasChildren(['tipo', 'fecha', 'agregado', 'por']) && $id.length === 22",
+          "tipo": { ".validate": "newData.val() === 'veda' || newData.val() === 'vcc' || newData.val() === 'doble' || newData.val() === 'rsc' || newData.val() === 'otro'" },
+          "fecha": { ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)" },
+          "agregado": { ".validate": "newData.isNumber()" },
+          "vence": { ".validate": "newData.isNumber()" },
+          "control": {
+            ".validate": "newData.hasChildren()",
+            "$parte": {
+              ".validate": "$parte.matches(/^(veda|vcc)$/) && newData.isNumber() && newData.val() >= 0 && newData.val() <= 240"
+            }
+          },
+          "urgente": { ".validate": "newData.val() === true" },
+          "tratamiento": {
+            ".validate": "newData.hasChildren()",
+            "$parte": { ".validate": "$parte.matches(/^(veda|vcc)$/) && newData.isString() && newData.val().length <= 20000" }
+          },
+          "muestras": {
+            ".validate": "newData.isBoolean()"
+          },
+          "por": { ".validate": "newData.val() === 'paciente' || newData.val() === 'medico'" },
+          "$otro": { ".validate": false }
+        }
+      }
+    },
+    "textosMedico": {
+      ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+      "$pac": {
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) && !newData.exists()",
+        "$que": {
+          ".validate": "$que.matches(/^(riesgo|prioridad)$/)",
+          "$v": {
+            ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) && !data.exists() && newData.exists()",
+            ".validate": "newData.hasChildren(['items', 'base', 'cuando', 'por', 'nombre'])",
+            "items": {
+              ".validate": "newData.isString() && newData.val().length <= 20000"
+            },
+            "base": {
+              ".validate": "newData.isString() && newData.val().length <= 20000"
+            },
+            "cuando": {
+              ".validate": "newData.val() === now"
+            },
+            "por": {
+              ".validate": "newData.val() === auth.uid"
+            },
+            "nombre": {
+              ".validate": "newData.isString() && newData.val().length <= 120"
+            },
+            "$otro": {
+              ".validate": false
+            }
+          }
+        }
+      }
+    },
+    "tratamientoMedico": {
+      "$pac": {
+        ".read": "(auth != null && auth.uid === $pac) || (auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) && !newData.exists()",
+        "$id": {
+          "$parte": {
+            ".validate": "$id.length === 22 && $parte.matches(/^(veda|vcc)$/)",
+            "$v": {
+              ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) && !data.exists() && newData.exists()",
+              ".validate": "newData.hasChildren(['items', 'base', 'cuando', 'por', 'nombre'])",
+              "items": { ".validate": "newData.isString() && newData.val().length <= 20000" },
+              "base": { ".validate": "newData.isString() && newData.val().length <= 20000" },
+              "cuando": { ".validate": "newData.val() === now" },
+              "por": { ".validate": "newData.val() === auth.uid" },
+              "nombre": { ".validate": "newData.isString() && newData.val().length <= 120" },
+              "$otro": { ".validate": false }
+            }
+          }
+        }
+      }
+    },
+    "estudiosLumenLlave": {
+      "$pac": {
+        ".read": "auth != null && auth.uid === $pac",
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) && !newData.exists()",
+        "$id": {
+          ".write": "(auth != null && auth.uid === $pac) || (auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+          ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{43}$/)"
+        }
+      }
+    },
+    "esperaEndo": {
+      ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+      "$pac": {
+        ".read": "auth != null && auth.uid === $pac",
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) || (auth != null && auth.uid === $pac)",
+        ".validate": "newData.hasChildren(['tipo', 'creado'])"
+      }
+    },
+    "esperaAnon": {
+      ".read": "auth != null",
+      "$id": {
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) || (auth != null && ((!data.exists() && newData.parent().parent().child('esperaEndo').child(auth.uid).child('anon').val() === $id) || (data.exists() && !newData.exists() && root.child('esperaEndo').child(auth.uid).child('anon').val() === $id)))",
+        ".validate": "newData.hasChildren(['tipo', 'creado'])"
+      }
+    },
+    "enviosEndo": {
+      ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+      "$id": {
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) || (auth != null && !data.exists() && newData.child('pac').val() === auth.uid && newData.child('estado').val() === 'pendiente')",
+        ".validate": "newData.hasChildren(['tipo', 'estado', 'creado'])"
+      }
+    },
+    "seguimiento": {
+      ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+      "$pac": {
+        ".read": "auth != null && auth.uid === $pac",
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+        "controles": {
+          "$id": {
+            ".validate": "newData.hasChildren(['estudio', 'parte', 'tipo', 'estado', 'fecha'])",
+            "fecha": {
+              ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)"
+            }
+          }
+        },
+        "estudios": {
+          "$id": {
+            ".validate": "newData.hasChildren(['tipo', 'fecha', 'estado'])"
+          }
+        }
+      }
+    },
+    "indiceDni": {
+      "$huella": {
+        ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado'))",
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'claudioravasi@outlook.com' || root.child('medicosEstado').child(auth.uid).val() === 'aprobado')) || (auth != null && !data.exists() && newData.val() === auth.uid)",
+        ".validate": "newData.isString() && $huella.matches(/^[0-9a-f]{64}$/)"
+      }
+    }
+  }
+}

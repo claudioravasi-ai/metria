@@ -5,13 +5,12 @@
 
    Guías en las que se apoya:
    - USPSTF 2021 / ACS 2018 / USMSTF 2021 / ACG 2021: riesgo promedio
-     de 45 a 75 años (colonoscopia cada 10 años —este consultorio usa 5,
-     ver INTERVALO_SCREENING— o test inmunoquímico
-     de sangre oculta —FIT— anual). 76–85: decisión individual. >85: no.
+     de 45 a 75 años (colonoscopia cada 10 años, igual que LUMEN,
+     o test inmunoquímico de sangre oculta —FIT— anual). 76–85: decisión individual. >85: no.
    - USMSTF 2017 (antecedentes familiares) y ACG 2021: un familiar de
      1.er grado <60 años o dos o más de 1.er grado a cualquier edad →
      colonoscopia desde los 40 o 10 años antes del caso más joven,
-     cada 5 años. Un familiar de 1.er grado ≥60 → desde los 40, cada 10 (acá, 5).
+     cada 5 años. Un familiar de 1.er grado ≥60 → desde los 40, cada 10.
      Solo 2.º o 3.er grado → riesgo promedio.
    - USMSTF 2017 / ESGE 2020 (calidad del screening): FIT positivo →
      colonoscopia diagnóstica sin demora (idealmente dentro de 60 días).
@@ -31,10 +30,10 @@ export const CATS_COLON = [
 const cat = (id) => CATS_COLON.find((c) => c.id === id);
 /** Ubica el valor dentro de la banda (f de 0 a 1). */
 const enBanda = (id, f) => { const c = cat(id); return c.desde + (c.hasta - c.desde) * Math.min(0.92, Math.max(0.08, f)); };
-/** Colonoscopia de rastreo con riesgo promedio: criterio del consultorio (CLAU, 17-10-2026) = cada 5 años.
- *  USPSTF, USMSTF y ESGE indican cada 10 años si la colonoscopia es normal. */
-export const INTERVALO_SCREENING = 5;
-const NOTA_INTERVALO = 'El intervalo de 5 años es el criterio de este consultorio; las guías internacionales aceptan hasta 10 años si la colonoscopia es normal.';
+/** Colonoscopia de rastreo con riesgo promedio: cada 10 años si es normal
+ *  (USPSTF, USMSTF y ESGE). Desde el 24-12-2026, el mismo plazo en METRIA y en LUMEN (antes acá eran 5). */
+export const INTERVALO_SCREENING = 10;
+const NOTA_INTERVALO = 'Los 10 años valen si la colonoscopia fue completa, con buena limpieza y normal. Si tu informe dice otro plazo, vale el del informe.';
 const anios = (n) => `${n} ${n === 1 ? 'año' : 'años'}`;
 
 /**
@@ -128,13 +127,13 @@ export function evaluarColon(p) {
     return armar('no', enBanda('no', 0.15 + edad / 100), `Empezás a los 45 años`, 'Ninguno por ahora', motivos, fam);
   }
   if (p.fit === 'neg') {
-    motivos.push('Tu test de sangre oculta del último año fue negativo: estás dentro del screening. Repetilo cada año, o pasá a colonoscopia cada 5 años.');
+    motivos.push('Tu test de sangre oculta del último año fue negativo: estás dentro del screening. Repetilo cada año, o pasá a colonoscopia cada 10 años si es normal.');
     return armar('screening', enBanda('screening', 0.2), 'Al día: repetí el FIT al año', 'FIT anual', motivos, fam);
   }
   motivos.push('Tenés entre 45 y 75 años, sin síntomas y con riesgo promedio: estás dentro del screening poblacional.');
   motivos.push(p.fit === 'negViejo'
-    ? 'Tu último test de sangre oculta tiene más de un año: hay que repetirlo, o hacer una colonoscopia (cada 5 años si es normal).'
-    : 'Las opciones son colonoscopia cada 5 años o test de sangre oculta inmunoquímico (FIT) cada año; si da positivo, colonoscopia.');
+    ? 'Tu último test de sangre oculta tiene más de un año: hay que repetirlo, o hacer una colonoscopia (cada 10 años si es normal).'
+    : 'Las opciones son colonoscopia cada 10 años (si es normal) o test de sangre oculta inmunoquímico (FIT) cada año; si da positivo, colonoscopia.');
   motivos.push(NOTA_INTERVALO);
   if (p.sexo === 'F') motivos.push('Las recomendaciones son iguales para mujeres y varones.');
   return armar('screening', enBanda('screening', 0.4 + (edad - 45) / 100), 'Te corresponde este año', 'Colonoscopia o FIT anual', motivos, fam);

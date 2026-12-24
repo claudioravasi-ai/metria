@@ -94,7 +94,7 @@ export const SECCIONES = {
   cuerpo: { nombre: 'Cuerpo', icono: 'cuerpo', c1: '#14b8a6', c2: '#22c55e' },
   corazon: { nombre: 'Corazón', icono: 'corazon', c1: '#f43f5e', c2: '#fb923c' },
   laboratorio: { nombre: 'Laboratorio', icono: 'matraz', c1: '#8b5cf6', c2: '#d946ef' },
-  tratamiento: { nombre: 'Tratamiento', icono: 'jeringa', c1: '#2563eb', c2: '#06b6d4' },
+  tratamiento: { nombre: 'Tratamiento sugerido', icono: 'pildora', c1: '#2563eb', c2: '#06b6d4' },
   plan: { nombre: 'Plan integral', icono: 'objetivo', c1: '#ec4899', c2: '#f59e0b' },
   estudios: { nombre: 'Estudios', icono: 'carpeta', c1: '#10b981', c2: '#84cc16' },
   endoscopia: { nombre: 'Endoscopia', icono: 'endoscopio', c1: '#ec4899', c2: '#f97316' },

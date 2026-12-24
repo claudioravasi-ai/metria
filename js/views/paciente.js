@@ -12,15 +12,17 @@ import { inclinar, contar, ecg } from '../ui/efectos.js';
 import { evaluarPaciente } from '../engine/evaluar.js';
 import * as GL from '../engine/glp1.js';
 import { backend, estadoEstudio, purgarVencidos } from '../data/servicio.js';
+import { CONFIG } from '../config.js';
 import { marco, barraDemo } from './shell.js';
 import { seccionMetabolismo, seccionCuerpo, seccionCorazon, seccionLaboratorio } from './secciones.js';
-import { formularioDatos } from './datos-form.js';
+import { fichaDatos } from './datos-form.js';
+import { completitud } from '../engine/riesgo.js';
 import { vistaEstudiosPaciente } from './estudios.js';
-import { vistaTratamientoPaciente } from './tratamiento.js';
+import { vistaTratamientoPaciente, vistaTratamientoSugerido } from './tratamiento.js';
 import { vistaPrivacidad } from './legal.js';
 import { vistaManual } from './manual.js';
 import { vistaPlan } from './plan.js';
-import { endoscopias } from '../data/lumen.js';
+import { TIPOS_LUMEN, endoscopias, ponerAlDia, tratamientosDe } from '../data/lumen.js';
 import { conLumen } from '../engine/calendario.js';
 import { sumar, traidoDeLumen } from './lumen.js';
 import { recetaNueva } from './recetas.js';
@@ -32,6 +34,8 @@ import { turnoActivo, estadoVisible, ESTADOS, ESTUDIOS, fechaCorta, hora as hora
 // Lo digestivo y endoscópico primero; lo metabólico y cardiovascular, como complemento
 const ITEMS = ['inicio', 'endoscopia', 'estudios', 'datos', 'mensajes', 'plan', 'metabolismo', 'cuerpo', 'corazon', 'laboratorio', 'tratamiento', 'privacidad', 'ayuda'];
 const COMPLEMENTOS = ['plan', 'metabolismo', 'cuerpo', 'corazon', 'laboratorio', 'tratamiento'];
+/** Con los complementos apagados queda solo «Tratamiento», y solo para quien ya tiene un plan de su médico. */
+const apagado = (i) => !CONFIG.complementos && COMPLEMENTOS.includes(i) && i !== 'tratamiento';
 const PRINCIPALES = ['inicio', 'endoscopia', 'estudios', 'datos'];
 
 export function appPaciente(perfil, { onSalir }) {
@@ -41,8 +45,8 @@ export function appPaciente(perfil, { onSalir }) {
   let form = null, pendiente = false, programado = false, inicioVisto = false;
   const bajas = [];
 
-  // «Tratamiento» solo existe si un médico ya cargó un plan
-  const items = () => ITEMS.filter((i) => i !== 'tratamiento' || S.pac.plan);
+  // «Tratamiento sugerido» aparece cuando LUMEN trae uno, o si un médico ya había cargado un plan de dosis
+  const items = () => ITEMS.filter((i) => !apagado(i) && (i !== 'tratamiento' || S.pac.plan || tratamientosDe(S.lumen).length));
   const seccion = () => { const s = location.hash.slice(1); return items().includes(s) ? s : 'inicio'; };
   const ir = (id) => { if (location.hash.slice(1) === id) render(); else location.hash = id; };
 
@@ -78,7 +82,8 @@ export function appPaciente(perfil, { onSalir }) {
     const enlace = traidoDeLumen(); // viene del botón «Sumar a METRIA» de LUMEN
     if (enlace) { ir('estudios'); setTimeout(() => sumar(uid, 'paciente', S.lumen, enlace), 60); }
   }));
-  bajas.push(B.escuchar(`estudiosLumenLlave/${uid}`, (v) => { S.lumenLlaves = v || {}; if (seccion() === 'estudios') programar(); }));
+  bajas.push(B.escuchar(`estudiosLumenLlave/${uid}`, (v) => { S.lumenLlaves = v || {}; if (S.lumen) ponerAlDia(uid, S.lumen, S.lumenLlaves); if (seccion() === 'estudios') programar(); }));
+  bajas.push(B.escuchar(`tratamientoMedico/${uid}`, (v) => { S.ttoMedico = v || {}; if (seccion() === 'tratamiento') programar(); }));
   bajas.push(B.escuchar(`mensajesEstado/${uid}`, (v) => { S.msj = v; if (seccion() !== 'datos') programar(); }));
   bajas.push(B.escuchar(`seguimiento/${uid}`, (v) => { S.segBase = v; S.seg = conLumen(S.segBase, S.lumen); if (['endoscopia', 'inicio'].includes(seccion())) programar(); }));
   bajas.push(B.escuchar(`esperaEndo/${uid}`, (v) => { S.espera = v; if (['endoscopia', 'inicio'].includes(seccion())) programar(); }));
@@ -114,7 +119,7 @@ export function appPaciente(perfil, { onSalir }) {
     let contenido;
     switch (id) {
       case 'datos':
-        form = formularioDatos({ uid, perfil: S.perfil, clinica: S.pac.clinica, quien: { rol: 'paciente', uid }, onGuardado: () => { form = null; } });
+        form = fichaDatos({ uid, perfil: S.perfil, pac: S.pac, quien: { rol: 'paciente', uid }, onGuardado: () => { form = null; } });
         contenido = form.el;
         break;
       case 'metabolismo': contenido = seccionMetabolismo(ev, { rol: 'paciente', irDatos }); break;
@@ -122,7 +127,7 @@ export function appPaciente(perfil, { onSalir }) {
       case 'corazon': contenido = seccionCorazon(ev, { rol: 'paciente', irDatos }); break;
       case 'laboratorio': contenido = seccionLaboratorio(ev, { rol: 'paciente', irDatos }); break;
       case 'plan': contenido = vistaPlan(ev, { rol: 'paciente' }); break;
-      case 'tratamiento': contenido = vistaTratamientoPaciente({ ev, plan: S.pac.plan, tolerancia: S.pac.tolerancia, uid }); break;
+      case 'tratamiento': contenido = vistaTratamientoSugerido({ lumen: S.lumen, cambios: S.ttoMedico, plan: S.pac.plan, verPlan: () => vistaTratamientoPaciente({ ev, plan: S.pac.plan, tolerancia: S.pac.tolerancia, uid }) }); break;
       case 'estudios': contenido = vistaEstudiosPaciente({ uid, estudios: S.estudios, compartidos: S.compartidos, lumen: S.lumen, llaves: S.lumenLlaves, turnos: S.turnos }); break;
       case 'endoscopia': contenido = vistaEndoPaciente({ uid, perfil: S.perfil, pac: S.pac, turnos: S.turnos, recetas: S.recetas, config: S.endoConfig, agenda: S.agenda, ocupacion: S.ocupacion, espera: S.espera, esperaAnon: S.esperaAnon, seg: S.seg, render: programar }); break;
       case 'mensajes': contenido = vistaMensajesPaciente({ uid, perfil: S.perfil, estado: S.msj, render: programar }); break;
@@ -136,7 +141,7 @@ export function appPaciente(perfil, { onSalir }) {
     const scroll = window.scrollY;
     const mismo = document.getElementById('contenido')?.dataset.sec === id;
     montar(document.getElementById('app'), marco({
-      items: items().map((i) => ({ id: i, grupo: COMPLEMENTOS.includes(i) ? 'Complementos' : ['privacidad', 'ayuda'].includes(i) ? 'Tu cuenta' : null, badge: i === 'mensajes' && S.msj?.paraPaciente ? 1 : i === 'estudios' && nuevos ? nuevos : i === 'endoscopia' && Object.values(S.turnos).filter(turnoActivo).length ? Object.values(S.turnos).filter(turnoActivo).length : null })),
+      items: items().map((i) => ({ id: i, grupo: CONFIG.complementos && COMPLEMENTOS.includes(i) ? 'Complementos' : ['privacidad', 'ayuda'].includes(i) ? 'Tu cuenta' : null, badge: i === 'mensajes' && S.msj?.paraPaciente ? 1 : i === 'estudios' && nuevos ? nuevos : i === 'endoscopia' && Object.values(S.turnos).filter(turnoActivo).length ? Object.values(S.turnos).filter(turnoActivo).length : null })),
       principales: PRINCIPALES, actual: id, onIr: ir, onSalir: salir,
       usuario: `${S.perfil.nombre} ${S.perfil.apellido}`, rolTexto: 'Paciente',
       extraTop: barraDemo(programar), contenido,
@@ -160,7 +165,8 @@ export function appPaciente(perfil, { onSalir }) {
     if (S.espera?.oferta?.vence > B.ahora()) avisos.push(aviso('ok', h('span', h('strong', '¡Se liberó un lugar para tu estudio! '), h('button.btn-link', { type: 'button', onclick: () => ir('endoscopia') }, 'Miralo y tomalo'))));
     for (const [id, t] of Object.entries(S.turnos)) if (t.fecha >= hoyISO(B.ahora())) { const a = avisoAutorizar(uid, id, t); if (a) avisos.push(a); }
     for (const t of Object.values(S.turnos).filter((x) => dentroDe48h(x, B.ahora()))) avisos.push(aviso('aviso', h('span', h('strong', `Tu ${ESTUDIOS[t.tipo].corto} es ${faltaTexto(t, B.ahora())} a las ${horaTurno(t.hora)}. `), h('button.btn-link', { type: 'button', onclick: () => ir('endoscopia') }, 'Repasá la preparación'))));
-    if (ev.completitud.pct < 60) avisos.push(aviso('info', h('span', `Tu ficha está al ${ev.completitud.pct} %. `, h('button.btn-link', { type: 'button', onclick: () => ir('datos') }, 'Completala'), ' para que los cálculos sean precisos.')));
+    const ttos = tratamientosDe(S.lumen), salud = completitud(S.pac.endo?.datos || {}, { edad: ev.edad, sexo: ev.sexo });
+    if (!salud.completo) avisos.push(aviso('info', h('span', 'Completá tus datos de salud: hacen falta para hacerte el estudio con seguridad. ', h('button.btn-link', { type: 'button', onclick: () => ir('datos') }, 'Completar'))));
     const plan = S.pac.plan;
     if (plan?.estado === 'activo') {
       const vig = GL.pasoVigente(GL.esquema(plan.farmaco, plan.inicio), hoyISO(B.ahora()));
@@ -179,21 +185,22 @@ export function appPaciente(perfil, { onSalir }) {
       h('div.tile-cab', h('span.tile-ico', icono(SECCIONES[id].icono, { tam: 20 })), h('span', titulo), icono('chevron', { tam: 16, clase: 'tile-ir' })),
       h('div.tile-valor', valor), sub ? h('div.tile-sub', sub) : null, extra || null), 5);
 
-    const anilloComp = h('div.completo.completo--grande', h('svg', { viewBox: '0 0 36 36' }, h('circle', { cx: 18, cy: 18, r: 15.5, fill: 'none', stroke: 'rgba(255,255,255,.25)', 'stroke-width': 3 }), h('circle', { cx: 18, cy: 18, r: 15.5, fill: 'none', stroke: '#fff', 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-dasharray': `${ev.completitud.pct} 100`, pathLength: 100, transform: 'rotate(-90 18 18)' })), h('span.num', `${ev.completitud.pct}%`));
+    const anilloComp = h('div.completo.completo--grande', h('svg', { viewBox: '0 0 36 36' }, h('circle', { cx: 18, cy: 18, r: 15.5, fill: 'none', stroke: 'rgba(255,255,255,.25)', 'stroke-width': 3 }), h('circle', { cx: 18, cy: 18, r: 15.5, fill: 'none', stroke: '#fff', 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-dasharray': `${salud.pct} 100`, pathLength: 100, transform: 'rotate(-90 18 18)' })), h('span.num', `${salud.pct}%`));
 
     return h('div.seccion',
       h('section.bienvenida', { style: estiloSeccion('inicio') },
         h('div', h('small.fecha-larga', new Date(B.ahora()).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' })), h('h1', `${saludo}, ${nombre}`), h('p', 'Tus turnos de endoscopia, tus próximos controles y tus estudios, en un solo lugar.')),
-        h('div.bienvenida-comp', anilloComp, h('small', 'Ficha completa')),
+        h('div.bienvenida-comp', anilloComp, h('small', salud.completo ? 'Datos completos' : 'Datos para tu estudio')),
         ecg({ alto: 60 })),
       avisos.length ? h('div.avisos', ...avisos) : null,
       tarjetaControlesPaciente(S.seg),
       puertasPortal(lista.length, nuevos.length),
       h('div.bento',
-        tile('datos', 'Mis datos', h('strong.num', `${ev.completitud.pct} %`), ev.completitud.faltan.length ? `Falta: ${ev.completitud.faltan.slice(0, 2).join(', ')}` : 'Completo'),
+        tile('datos', 'Mis datos', h('strong.num', `${salud.pct} %`), salud.completo ? 'Completo' : `Falta${salud.faltan.length > 1 ? 'n' : ''} ${salud.faltan.length} respuesta${salud.faltan.length > 1 ? 's' : ''}`),
+        ttos.length ? tile('tratamiento', 'Tratamiento sugerido', h('strong', TIPOS_LUMEN[ttos[0].parte]), `Informe del ${fecha(ttos[0].fecha)}`) : null,
         tile('mensajes', 'Mensajes', h('strong', S.msj?.paraPaciente ? 'Respuesta nueva' : 'Escribir'), 'Solo dudas administrativas'),
         tile('privacidad', 'Privacidad', h('strong', 'Protegida'), 'Quién vio tus datos')),
-      h('section.bloque-extra',
+      CONFIG.complementos ? h('section.bloque-extra',
         h('div.bloque-extra-cab', h('h2', 'Complementos'), h('p', 'Metabolismo, cuerpo y corazón: un agregado para cuidarte también por fuera de lo digestivo.')),
       h('div.bento.bento--extra',
         tile('cuerpo', 'Cuerpo', ev.comp ? h('span', cifra(ev.comp.imc, (v) => fmt(v, 1)), h('small', ' IMC')) : '—', ev.comp ? chip(ev.comp.categoria.nombre, ev.comp.categoria.id === 'normal' ? 'ok' : ['sobrepeso', 'bajo'].includes(ev.comp.categoria.id) ? 'aviso' : 'peligro') : 'Cargá peso y talla', pesos.length > 1 ? G.mini(pesos, 'var(--c1)') : null, true),
@@ -202,7 +209,7 @@ export function appPaciente(perfil, { onSalir }) {
         tile('laboratorio', 'Laboratorio', ev.labsInt.length ? h('span', cifra(ev.labsInt.length - labsMal, fmt0), h('small', ` de ${ev.labsInt.length} en rango`)) : '—', ev.labs.fecha ? `Análisis del ${fecha(ev.labs.fecha)}` : 'Sin análisis cargados'),
         plan ? tile('tratamiento', 'Tratamiento', h('strong', GL.farmaco(plan.farmaco)?.comercial || 'Plan'), plan.estado === 'activo' ? `Desde el ${fecha(plan.inicio)}` : `Plan ${plan.estado}`) : null,
         tile('plan', 'Plan integral', ev.plan?.dieta ? h('span', cifra(ev.plan.dieta.kcal, fmt0), h('small', ' kcal/día')) : h('strong', '—'), ev.plan?.dieta ? ev.plan.dieta.patron : 'Completá tus datos'),
-        )),
+        )) : null,
       tarjeta('Varios equipos a la vez', { icono: 'dispositivos', clase: 'card--sutil' }, h('p.ayuda', 'Podés usar la app en el teléfono, la tablet y la computadora al mismo tiempo: los cambios se sincronizan solos.')));
   }
 

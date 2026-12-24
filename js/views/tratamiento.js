@@ -6,9 +6,10 @@
      alarmas) y registra cómo se siente. Sin plan, la sección no aparece.
    ============================================================ */
 
+import { TIPOS_LUMEN, cambiarTratamiento, tratamientosDe } from '../data/lumen.js';
 import { h } from '../core/dom.js';
 import { icono } from '../core/iconos.js';
-import { heroe, tarjeta, chip, aviso, toast, confirmar, fecha, fmt, fmt0, plegable, vacio, hoyISO } from '../core/ui.js';
+import { heroe, tarjeta, chip, aviso, toast, confirmar, modal, fecha, fechaHora, fmt, fmt0, plegable, vacio, hoyISO } from '../core/ui.js';
 import { segmentado, campo, leerNum } from '../ui/campos.js';
 import * as GL from '../engine/glp1.js';
 import { guardarPlan, registrarTolerancia, backend } from '../data/servicio.js';
@@ -76,6 +77,61 @@ function tablaTolerancia(tol) {
       h('td', fecha(f.fecha)), h('td', f.semana ?? '—'),
       ...sintomas.map(([k]) => h('td', h(`span.nivel.nivel--${f[k] || 0}`, nivel[f[k] || 0]))),
       h('td.num', f.peso ? `${fmt(f.peso, 1)} kg` : '—'))))));
+}
+
+/* ======================= TRATAMIENTO SUGERIDO (24-12-2026) =======================
+   Lo médico del informe firmado en LUMEN, por diagnóstico y copiado tal cual. Metria no agrega ni calcula nada.
+   El médico lo puede cambiar: queda quién, la fecha y la hora, y el original a la vista.
+   El plan de dosis que un médico ya hubiera cargado sigue abajo. */
+const grupos = (items) => items.map((g) => h('section.tto-dx', h('h4', g.d || 'Otras indicaciones'), h('ul', ...g.t.map((t) => h('li', t)))));
+const SIN_TTO = 'El informe no indica un tratamiento médico.';
+
+export function vistaTratamientoSugerido({ lumen, cambios = {}, plan = null, verPlan = null, medico = null, pacUid = null }) {
+  const l = tratamientosDe(lumen, cambios), vigente = {};
+  for (const x of l) vigente[x.parte] ||= x; // manda el informe más nuevo de cada estudio
+  const actuales = Object.values(vigente), viejos = l.filter((x) => !actuales.includes(x));
+  const bloque = (x, editable) => h('article.tto-inf',
+    h('header', h('strong', TIPOS_LUMEN[x.parte]), h('small', `Informe del ${fecha(x.fecha)}`)),
+    x.cambio ? h('p.tto-cambio', icono('editar', { tam: 16 }), h('span', `Modificado por ${x.cambio.nombre} el ${fechaHora(x.cambio.cuando)}`)) : null,
+    medico && x.viejo ? aviso('alerta', 'El informe de LUMEN se corrigió después de este cambio. Compará con el original y, si hace falta, actualizalo.') : null,
+    x.items.length ? grupos(x.items) : h('p', SIN_TTO),
+    x.cambios.length ? h('details.tto-orig', h('summary', x.cambio ? 'Ver lo que decía el informe' : 'Ver los cambios anteriores'),
+      x.cambio ? (x.original.length ? grupos(x.original) : h('p', SIN_TTO)) : null,
+      x.cambios.length > 1 || !x.cambio ? h('div.tto-hist', h('h4', 'Historial'), h('ul', ...x.cambios.map((c) => h('li', `${fechaHora(c.cuando)} · ${c.nombre}${c.items === c.base ? ' · volvió al original' : ''}`)))) : null) : null,
+    medico && editable ? h('div.tto-acc', h('button.btn.btn--suave', { type: 'button', onclick: () => editarTratamiento(x, pacUid, medico) }, icono('editar', { tam: 16 }), 'Cambiar tratamiento'),
+      x.cambio ? h('button.btn.btn--suave', { type: 'button', onclick: async () => {
+        if (!await confirmar({ titulo: 'Volver al original', texto: 'El paciente va a ver otra vez lo que dice el informe de LUMEN. Tu cambio queda en el historial.', si: 'Volver al original' })) return;
+        try { await cambiarTratamiento(pacUid, x, null, medico); toast('Volvió el tratamiento del informe', 'ok'); } catch (e) { console.error(e); toast('No se pudo guardar. Revisá la conexión.', 'error'); }
+      } }, 'Volver al original') : null) : null);
+  return h('div.seccion',
+    heroe('tratamiento', 'Tratamiento sugerido', medico ? 'El tratamiento médico del informe de LUMEN, por diagnóstico' : 'Lo que tu médico aconsejó en el informe de tu endoscopía'),
+    actuales.length ? tarjeta(medico ? 'Según el último informe' : 'Según tu último informe', { icono: 'pildora' }, ...actuales.map((x) => bloque(x, true)),
+      h('p.ayuda', medico ? 'Acá va solo el tratamiento médico. Los procedimientos, las biopsias y los estudios siguen en el informe de LUMEN, que no cambia.' : 'Tu informe completo puede tener otras indicaciones: leelo también. No empieces, cambies ni dejes un remedio por tu cuenta: ante una duda, consultá a tu médico.'))
+      : plan ? null : tarjeta('Todavía no hay un tratamiento', { icono: 'pildora' }, h('p', medico ? 'Aparece solo cuando se suma el informe de LUMEN con el QR del paciente.' : 'Aparece solo cuando sumás el informe de tu endoscopía con el QR del papel.')),
+    viejos.length ? h('details.datos-extra', h('summary', icono('reloj', { tam: 22 }), h('div', h('strong', 'Informes anteriores'), h('small', `${viejos.length} de antes`))), h('div.seccion', ...viejos.map((x) => bloque(x, false)))) : null,
+    plan && verPlan ? h('details.datos-extra', { open: !actuales.length }, h('summary', icono('jeringa', { tam: 22 }), h('div', h('strong', 'Plan de dosis'), h('small', 'El que ya había cargado un médico en Metria'))), verPlan()) : null);
+}
+
+/** Una caja por diagnóstico, un renglón por indicación. */
+function editarTratamiento(x, pacUid, medico) {
+  const lineas = (t) => t.split('\n').map((r) => r.trim()).filter(Boolean);
+  const partida = [...x.items.map((g) => ({ d: g.d, t: [...g.t] }))];
+  for (const g of x.original) if (!partida.some((p) => p.d === g.d)) partida.push({ d: g.d, t: [] }); // un diagnóstico que se había vaciado se puede volver a completar
+  if (!partida.some((g) => !g.d)) partida.push({ d: '', t: [] });
+  const cajas = partida.map((g, i) => h('textarea', { id: `tto-${i}`, rows: Math.max(2, g.t.length + 1), maxlength: 3000, value: g.t.join('\n'), oninput: () => ver() }));
+  const actual = () => partida.map((g, i) => ({ d: g.d, t: lineas(cajas[i].value).slice(0, 20).map((t) => t.slice(0, 1000)) })).filter((g) => g.t.length);
+  const antes = JSON.stringify(x.items), falta = h('p.ayuda', { 'aria-live': 'polite' });
+  const si = h('button.btn.btn--primario', { type: 'button', onclick: async () => {
+    si.disabled = true;
+    try { await cambiarTratamiento(pacUid, x, actual(), medico); m.cerrar(); toast('Cambio guardado: el paciente ya lo ve', 'ok'); }
+    catch (e) { console.error(e); toast('No se pudo guardar. Revisá la conexión.', 'error'); ver(); }
+  } }, icono('ok', { tam: 16 }), 'Guardar cambio');
+  function ver() { const a = actual(), igual = JSON.stringify(a) === antes; si.disabled = !a.length || igual; falta.textContent = !a.length ? 'Escribí al menos una indicación.' : igual ? 'Todavía no cambiaste nada.' : ''; }
+  const m = modal({ titulo: `Cambiar tratamiento · ${TIPOS_LUMEN[x.parte]}`, ancho: 640,
+    cuerpo: h('div.form-pila', h('p.ayuda', 'Un renglón por indicación. Queda guardado con tu nombre, la fecha y la hora; el informe de LUMEN no cambia.'),
+      ...partida.map((g, i) => h('div.campo', h('label', { for: `tto-${i}` }, g.d || 'Otras indicaciones'), cajas[i])), falta),
+    acciones: [h('button.btn.btn--suave', { type: 'button', onclick: () => m.cerrar() }, 'Cancelar'), si] });
+  ver();
 }
 
 /* ======================= PACIENTE ======================= */

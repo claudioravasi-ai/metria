@@ -12,6 +12,11 @@ import { evaluarPaciente } from '../engine/evaluar.js';
 import { ACTIVIDAD } from '../engine/anthro.js';
 import { guardarClinica, actualizarPerfil, backend } from '../data/servicio.js';
 import * as G from '../ui/graficos.js';
+import { edad as calcEdad } from '../engine/anthro.js';
+import { evaluarRiesgo } from '../engine/riesgo.js';
+import { guardarEndoPaciente } from '../data/endoscopia.js';
+import { CONFIG } from '../config.js';
+import { cuestionario, panelRiesgo, prellenar } from './riesgo.js';
 
 const PAT = {
   cardiometabolicas: [['hta', 'Hipertensión'], ['dm2', 'Diabetes tipo 2'], ['dm1', 'Diabetes tipo 1'], ['prediabetes', 'Prediabetes'], ['dislipemia', 'Colesterol o triglicéridos altos'], ['hipercolFamiliar', 'Hipercolesterolemia familiar']],
@@ -135,8 +140,9 @@ export function formularioDatos({ uid, perfil, clinica, quien, onGuardado, titul
     editorAnalisis(w.labsExtra || [], (v) => { w.labsExtra = v; marcar(); }));
 
   /* --- Guardado --- */
+  const soloIdent = !CONFIG.complementos; // sin complementos quedan los datos personales; lo clínico cargado antes se guarda igual que estaba
   const form = h('form.form-datos', { novalidate: true },
-    ident, medidas, habitos, antecedentes, medicacion, laboratorio,
+    ...(soloIdent ? [ident] : [ident, medidas, habitos, antecedentes, medicacion, laboratorio]),
     h('div.guardar-barra', estadoGuardar, btnGuardar));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -148,7 +154,7 @@ export function formularioDatos({ uid, perfil, clinica, quien, onGuardado, titul
       const ev = await guardarClinica(uid, p, w, quien);
       sucio = false;
       estadoGuardar.textContent = 'Guardado ✓'; estadoGuardar.className = 'guardar-estado guardar-estado--ok';
-      toast('Datos guardados. Los cálculos ya están actualizados.', 'ok');
+      toast(soloIdent ? 'Datos guardados' : 'Datos guardados. Los cálculos ya están actualizados.', 'ok');
       onGuardado?.(ev);
     } catch (err) {
       console.error(err);
@@ -166,9 +172,39 @@ export function formularioDatos({ uid, perfil, clinica, quien, onGuardado, titul
 
   queueMicrotask(actualizarVivo);
   const el = h('div.seccion',
-    heroe('datos', titulo, subtitulo || (esMedico ? 'Ficha clínica completa. Lo que guardes lo ve también el paciente.' : 'Completá lo que sepas: cuanto más completo, más precisos los cálculos.')),
-    h('div.datos-layout', form, vivo));
+    soloIdent ? null : heroe('datos', titulo, subtitulo || (esMedico ? 'Ficha clínica completa. Lo que guardes lo ve también el paciente.' : 'Completá lo que sepas: cuanto más completo, más precisos los cálculos.')),
+    soloIdent ? form : h('div.datos-layout', form, vivo));
   return { el, get sucio() { return sucio; } };
+}
+
+/**
+ * «Mis datos» (24-12-2026): primero, y como lo único necesario, lo que hace falta para el estudio. Lo de metabolismo y corazón
+ * queda abajo, plegado y opcional: no cuenta como ficha incompleta. Lo que ya estaba cargado no se toca.
+ */
+export function fichaDatos({ uid, perfil, pac, quien, onGuardado, titulo = 'Mis datos' }) {
+  const clinica = pac.clinica, esMedico = quien.rol === 'medico', q = { sexo: perfil.sexo, edad: calcEdad(perfil.fechaNac, new Date(backend().ahora())) };
+  const d = prellenar(perfil, pac);
+  let tocado = false;
+  const luzEn = h('div.rq-luz'), falta = h('div.falta-boton', { 'aria-live': 'polite' });
+  const btn = h('button.btn.btn--primario.btn--grande', { type: 'button', onclick: async () => {
+    btn.disabled = true;
+    try { await guardarEndoPaciente(uid, { datos: d }, perfil); tocado = false; toast(esMedico ? 'Datos guardados: el riesgo ya está actualizado' : 'Tus datos quedaron guardados', 'ok'); onGuardado?.(); }
+    catch (e) { console.error(e); toast('No se pudo guardar. Revisá la conexión e intentá de nuevo.', 'error'); btn.disabled = false; }
+  } }, icono('ok', { tam: 18 }), 'Guardar');
+  const c = cuestionario(d, { quien: q, medico: esMedico, onCambio: () => { tocado = true; ver(); } });
+  function ver() {
+    const n = c.faltan().length;
+    btn.disabled = !!n || !tocado;
+    falta.replaceChildren(...(n ? [h('span', `Falta${n > 1 ? 'n' : ''} ${n} respuesta${n > 1 ? 's' : ''}.`), h('button.btn-link', { type: 'button', onclick: () => c.irAFalta() }, 'Completar')] : tocado ? [h('span', 'Todo respondido: guardalo.')] : [icono('okCirculo', { tam: 18 }), h('span', 'Datos completos')]));
+    if (esMedico) luzEn.replaceChildren(panelRiesgo(evaluarRiesgo({ datos: d, ...q }), { abierto: false }));
+  }
+  ver();
+  const extra = formularioDatos({ uid, perfil, clinica, quien, onGuardado, titulo: 'Metabolismo y corazón', subtitulo: 'Todo esto es opcional: sirve para los complementos, no para la endoscopía.' });
+  const el = h('div.seccion',
+    heroe('datos', titulo, esMedico ? 'Lo que hace falta para el estudio y la sedación. Lo que guardes lo ve también el paciente.' : 'Solo lo que hace falta para tu estudio y tu sedación. Si algo no lo sabés, elegí «No lo sé».'),
+    luzEn, tarjeta(esMedico ? 'Salud del paciente' : 'Tu salud', { icono: 'corazon', seccion: 'endoscopia' }, c.el, falta, h('div.botones.endo-nav', btn)),
+    h('details.datos-extra', h('summary', icono(CONFIG.complementos ? 'pulso' : 'usuario', { tam: 22 }), h('div', h('strong', CONFIG.complementos ? 'Metabolismo y corazón' : 'Datos personales'), h('small', CONFIG.complementos ? 'Opcional. También tu nombre, teléfono y fecha de nacimiento.' : 'Nombre, fecha de nacimiento, sexo y teléfono.'))), extra.el));
+  return { el, get sucio() { return tocado || extra.sucio; } };
 }
 
 function validar(p, w) {
