@@ -83,6 +83,7 @@ function purgar() {
   try { recordatoriosEndo_(); } catch (e) { console.error('Recordatorios', e); }   // 48 h antes del turno (Codigos.gs)
   try { avisarEspera_(); } catch (e) { console.error('Lista de espera', e); }       // lugares liberados (Codigos.gs)
   try { purgarOrdenes_(); } catch (e) { console.error('Ordenes', e); }         // ordenes enviadas: 30 dias (Codigos.gs)
+  try { purgarSinTerminar_(); } catch (e) { console.error('Pedidos sin terminar', e); }   // 2 h, o 30 dias con ordenes (Codigos.gs)
   try { avisosSeguimiento_(); } catch (e) { console.error('Seguimiento', e); }   // 30 dias antes de cada control de VEDA/VCC
 }
 
@@ -740,6 +741,51 @@ function purgarOrdenes_() {
   if (n) console.log('Ordenes de mas de ' + DIAS_ORDENES + ' dias borradas: ' + n);
 }
 
+/* Pacientes que crearon la cuenta y no terminaron de pedir el turno (24-12-2026): lo guardado se borra a las 2 horas de lo
+   ultimo que cargaron, o a los 30 dias si la app les dio ordenes de estudios previos. La llama purgar() cada hora.
+   NUNCA borra a quien tiene o tuvo algo en alguna de estas ramas, ni a quien tiene un plan de su medico.
+   Misma cuenta que limiteBorrador en js/engine/endoscopia.js. */
+const HORAS_BORRADOR = 2;
+const DIAS_BORRADOR_ORDENES = 30;
+const RAMAS_QUE_PROTEGEN = ['turnosEndo', 'esperaEndo', 'estudios', 'estudiosLumen', 'verificados', 'evaluaciones', 'seguimiento', 'mensajes', 'solicitudes', 'recetasPrep', 'textosMedico', 'tratamientoMedico'];
+function claves_(ruta) {   // solo los nombres, sin bajar los datos
+  const r = UrlFetchApp.fetch(DB + '/' + ruta + '.json?shallow=true&access_token=' + ScriptApp.getOAuthToken(), { muteHttpExceptions: true });
+  if (r.getResponseCode() >= 300) throw new Error(ruta + ': HTTP ' + r.getResponseCode());
+  return Object.keys(JSON.parse(r.getContentText() || 'null') || {});
+}
+function limiteBorrador_(pac, desde) {
+  const n = function (x) { return typeof x === 'number' ? x : 0; };
+  const endo = pac.endo || {}, ordenes = n((endo.ordenes || {}).fecha);
+  const ultimo = Math.max(n((pac.perfil || {}).creado), n(endo.actualizado), n((pac.clinica || {}).actualizado), desde || 0);
+  return Math.max(ultimo + HORAS_BORRADOR * 3600000, ordenes ? ordenes + DIAS_BORRADOR_ORDENES * 86400000 : 0);
+}
+function purgarSinTerminar_() {
+  const ahora = Date.now();
+  // La primera vez solo anota la hora: los que ya estaban tienen 2 horas desde que se publica
+  const desde = api_('limpiezaPacDesde');
+  if (!desde) { api_('limpiezaPacDesde', 'put', ahora); return 0; }
+  const quedan = {};
+  // Si no se puede leer alguna rama, claves_ da error y no se borra a nadie
+  RAMAS_QUE_PROTEGEN.forEach(function (rama) { claves_(rama).forEach(function (u) { quedan[u] = true; }); });
+  const uids = {};
+  claves_('pacientes').concat(claves_('indice')).forEach(function (u) { if (!quedan[u] && u.indexOf('pac_') === 0) uids[u] = true; });
+  let n = 0;
+  Object.keys(uids).forEach(function (uid) {
+    const pac = api_('pacientes/' + uid) || {};
+    if (pac.plan || limiteBorrador_(pac, desde) > ahora) return;
+    if (api_('turnosEndo/' + uid)) return;   // lo pidio recien
+    const dni = String((pac.perfil || {}).dni || '').replace(/\D/g, '');
+    api_('indice/' + uid, 'delete');
+    if (dni) api_('indiceDni/' + sha_('metria-dni:' + dni), 'delete');
+    api_('auditoria/' + uid, 'delete');
+    api_('pacientes/' + uid, 'delete');
+    api_('historial', 'post', { quien: 'sistema', nombre: 'Borrado autom\u00e1tico', rol: 'sistema', accion: 'pedido-sin-terminar', cuando: { '.sv': 'timestamp' } });
+    n++;
+  });
+  if (n) console.log('Pedidos sin terminar borrados: ' + n);
+  return n;
+}
+
 function endoIA_(d) {
   const props = PropertiesService.getScriptProperties();
   const clave = props.getProperty('ANTHROPIC_API_KEY');
@@ -1052,6 +1098,7 @@ function endoEspera_() {
   avisarEspera_();
   return { ok: true };
 }
+const DIAS_ANTICIPACION = 7;
 function avisarEspera_() {
   const esperas = api_('esperaEndo') || {};
   if (!Object.keys(esperas).length) return;
@@ -1065,7 +1112,8 @@ function avisarEspera_() {
     .filter(function (x) { return x.e && ['veda', 'vcc', 'rsc', 'doble'].indexOf(x.e.tipo) > -1; })
     .sort(function (a, b) { return (a.e.creado || 0) - (b.e.creado || 0); });
   lista.forEach(function (x) { if (x.e.oferta && x.e.oferta.vence > ahora) tomar(x.e.oferta.fecha, x.e.oferta.cupos || []); });
-  const fechas = Object.keys(agenda).filter(function (f) { return f > hoy && f <= limite && !agenda[f].cerrada; }).sort();
+  const primero = diaISO_(ahora + DIAS_ANTICIPACION * 86400000);   // igual que el pedido: 7 dias de anticipacion
+  const fechas = Object.keys(agenda).filter(function (f) { return f >= primero && f <= limite && !agenda[f].cerrada; }).sort();
   lista.forEach(function (x) {
     const e = x.e;
     if (e.oferta && e.oferta.vence > ahora) return;

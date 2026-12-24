@@ -27,7 +27,7 @@ import { conLumen } from '../engine/calendario.js';
 import { sumar, traidoDeLumen } from './lumen.js';
 import { recetaNueva } from './recetas.js';
 import { vistaMensajesPaciente, cerrarMensajes } from './mensajes.js';
-import { vistaEndoPaciente, alEntrarEndo, avisoAutorizar } from './endoscopia.js';
+import { vistaEndoPaciente, alEntrarEndo, avisoAutorizar, guardarBorradorEndo, olvidarBorradorEndo, plazoBorrador } from './endoscopia.js';
 import { tarjetaControlesPaciente } from './seguimiento.js';
 import { turnoActivo, estadoVisible, ESTADOS, ESTUDIOS, fechaCorta, hora as horaTurno, dentroDe48h, faltaTexto } from '../engine/endoscopia.js';
 
@@ -38,7 +38,7 @@ const COMPLEMENTOS = ['plan', 'metabolismo', 'cuerpo', 'corazon', 'laboratorio',
 const apagado = (i) => !CONFIG.complementos && COMPLEMENTOS.includes(i) && i !== 'tratamiento';
 const PRINCIPALES = ['inicio', 'endoscopia', 'estudios', 'datos'];
 
-export function appPaciente(perfil, { onSalir }) {
+export function appPaciente(perfil, { onSalir, onBorrado }) {
   const B = backend();
   const uid = perfil.uid;
   const S = { perfil: perfil.datos, pac: {}, estudios: {}, auditoria: {}, verificado: null, listo: { pac: false, est: false }, turnos: {}, endoConfig: null, agenda: {}, ocupacion: {}, espera: null, esperaAnon: {}, seg: null };
@@ -63,7 +63,13 @@ export function appPaciente(perfil, { onSalir }) {
     requestAnimationFrame(() => { programado = false; render(); });
   }
 
+  /** Todavía no tiene nada en la app: lo que cargue se borra si no termina el pedido. Es lo mismo que mira el servidor (RAMAS_QUE_PROTEGEN). */
+  const hay = (o) => Object.keys(o || {}).length > 0;
+  const esNuevo = () => S.listo.tur && S.listo.pac && S.listo.est && !hay(S.turnos) && !S.espera && !hay(S.estudios) && !hay(S.lumen) && !S.msj && !hay(S.segBase) && !S.verificado && !S.pac.plan && !hay(S.recetas);
+  bajas.push(B.escuchar(`verificados/${uid}`, (v) => { S.verificado = v; if (seccion() !== 'datos') programar(); }));
   bajas.push(B.escuchar(`pacientes/${uid}`, (v) => {
+    // Se borró lo guardado (venció el pedido o dio la baja): vuelve a empezar, sin dejar datos sueltos
+    if (!v?.perfil) { setTimeout(() => { if (!detenido) { detener(); olvidarBorradorEndo(); onBorrado?.(); } }); return; }
     S.pac = v || {}; if (v?.perfil) S.perfil = v.perfil; S.listo.pac = true;
     if (seccion() === 'datos' && form?.sucio) { pendiente = true; mostrarBanner(); return; }
     programar();
@@ -75,7 +81,7 @@ export function appPaciente(perfil, { onSalir }) {
     if (seccion() !== 'datos') programar();
   }));
   // Turnos de endoscopia: los del paciente, la configuración y las fechas abiertas (sin datos de otros pacientes)
-  bajas.push(B.escuchar(`turnosEndo/${uid}`, (v) => { S.turnos = v || {}; if (['endoscopia', 'inicio', 'estudios'].includes(seccion())) programar(); }));
+  bajas.push(B.escuchar(`turnosEndo/${uid}`, (v) => { S.turnos = v || {}; S.listo.tur = true; if (['endoscopia', 'inicio', 'estudios'].includes(seccion())) programar(); }));
   bajas.push(B.escuchar(`recetasPrep/${uid}`, (v) => { S.recetas = v || {}; if (['endoscopia', 'inicio'].includes(seccion())) programar(); }));
   bajas.push(B.escuchar(`estudiosLumen/${uid}`, (v) => {
     S.lumen = v || {}; S.seg = conLumen(S.segBase, S.lumen); if (seccion() !== 'datos') programar();
@@ -129,7 +135,7 @@ export function appPaciente(perfil, { onSalir }) {
       case 'plan': contenido = vistaPlan(ev, { rol: 'paciente' }); break;
       case 'tratamiento': contenido = vistaTratamientoSugerido({ lumen: S.lumen, cambios: S.ttoMedico, plan: S.pac.plan, verPlan: () => vistaTratamientoPaciente({ ev, plan: S.pac.plan, tolerancia: S.pac.tolerancia, uid }) }); break;
       case 'estudios': contenido = vistaEstudiosPaciente({ uid, estudios: S.estudios, compartidos: S.compartidos, lumen: S.lumen, llaves: S.lumenLlaves, turnos: S.turnos }); break;
-      case 'endoscopia': contenido = vistaEndoPaciente({ uid, perfil: S.perfil, pac: S.pac, turnos: S.turnos, recetas: S.recetas, config: S.endoConfig, agenda: S.agenda, ocupacion: S.ocupacion, espera: S.espera, esperaAnon: S.esperaAnon, seg: S.seg, render: programar }); break;
+      case 'endoscopia': contenido = vistaEndoPaciente({ uid, perfil: S.perfil, pac: S.pac, turnos: S.turnos, recetas: S.recetas, config: S.endoConfig, agenda: S.agenda, ocupacion: S.ocupacion, nuevo: esNuevo(), espera: S.espera, esperaAnon: S.esperaAnon, seg: S.seg, render: programar }); break;
       case 'mensajes': contenido = vistaMensajesPaciente({ uid, perfil: S.perfil, estado: S.msj, render: programar }); break;
       case 'privacidad': contenido = vistaPrivacidad({ uid, perfil: S.perfil, auditoria: S.auditoria, estudios: S.estudios }); break;
       case 'ayuda': contenido = vistaManual('paciente'); break;
@@ -166,7 +172,10 @@ export function appPaciente(perfil, { onSalir }) {
     for (const [id, t] of Object.entries(S.turnos)) if (t.fecha >= hoyISO(B.ahora())) { const a = avisoAutorizar(uid, id, t); if (a) avisos.push(a); }
     for (const t of Object.values(S.turnos).filter((x) => dentroDe48h(x, B.ahora()))) avisos.push(aviso('aviso', h('span', h('strong', `Tu ${ESTUDIOS[t.tipo].corto} es ${faltaTexto(t, B.ahora())} a las ${horaTurno(t.hora)}. `), h('button.btn-link', { type: 'button', onclick: () => ir('endoscopia') }, 'Repasá la preparación'))));
     const ttos = tratamientosDe(S.lumen), salud = completitud(S.pac.endo?.datos || {}, { edad: ev.edad, sexo: ev.sexo });
-    if (!salud.completo) avisos.push(aviso('info', h('span', 'Completá tus datos de salud: hacen falta para hacerte el estudio con seguridad. ', h('button.btn-link', { type: 'button', onclick: () => ir('datos') }, 'Completar'))));
+    if (esNuevo()) {
+      const p = plazoBorrador(S.pac);
+      avisos.push(aviso('aviso', h('span', h('strong', 'Todavía no pediste tu turno. '), p.vencido ? 'Tus datos están por borrarse. ' : `Guardamos tus datos hasta ${p.texto.replace(/^a /, '')}${p.largo ? ', mientras esperás los estudios' : ''}. `, h('button.btn-link', { type: 'button', onclick: () => ir('endoscopia') }, 'Pedir mi turno'))));
+    } else if (!salud.completo) avisos.push(aviso('info', h('span', 'Completá tus datos de salud: hacen falta para hacerte el estudio con seguridad. ', h('button.btn-link', { type: 'button', onclick: () => ir('datos') }, 'Completar'))));
     const plan = S.pac.plan;
     if (plan?.estado === 'activo') {
       const vig = GL.pasoVigente(GL.esquema(plan.farmaco, plan.inicio), hoyISO(B.ahora()));
@@ -233,8 +242,8 @@ export function appPaciente(perfil, { onSalir }) {
     clearInterval(reloj);
     window.removeEventListener('hashchange', render);
   }
-  async function salir() { detener(); await onSalir(); }
+  async function salir() { await guardarBorradorEndo(); detener(); await onSalir(); }
 
   render();
-  return { detener };
+  return { detener, guardar: guardarBorradorEndo };
 }

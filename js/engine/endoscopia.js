@@ -244,6 +244,21 @@ export function fechasAbiertas(agenda = {}, { ahora = Date.now(), despuesDe = nu
     .sort();
 }
 
+/* El paciente pide turno con 7 días de anticipación, por la preparación y para que se revisen sus estudios (24-12-2026).
+   El médico no tiene ese límite: puede pasar un turno a una fecha más cercana. */
+export const DIAS_ANTICIPACION = 7;
+export const primerDiaPaciente = (ahora = Date.now()) => diaISO(ahora + DIAS_ANTICIPACION * MS_DIA);
+export const fechasPaciente = (agenda, { ahora = Date.now() } = {}) => fechasAbiertas(agenda, { ahora }).filter((f) => f >= primerDiaPaciente(ahora));
+
+/* Pedido sin terminar (24-12-2026): lo que cargó se guarda 2 horas desde lo último que hizo; si la app le dio órdenes de
+   estudios previos, 30 días. Lo borra el servidor (purgarSinTerminar_ en Codigos.gs, con esta misma cuenta). */
+export const HORAS_BORRADOR = 2, DIAS_BORRADOR_ORDENES = 30;
+export function limiteBorrador(pac) {
+  const n = (x) => (typeof x === 'number' ? x : 0);
+  const ultimo = Math.max(n(pac?.perfil?.creado), n(pac?.endo?.actualizado), n(pac?.clinica?.actualizado)), ordenes = n(pac?.endo?.ordenes?.fecha);
+  return Math.max(ultimo + HORAS_BORRADOR * 3600000, ordenes ? ordenes + DIAS_BORRADOR_ORDENES * MS_DIA : 0);
+}
+
 /** Primer horario libre para un estudio a partir del día siguiente a `despuesDe` (para reprogramar). */
 export function proximoLibre(agenda, ocupacion, tipo, { ahora = Date.now(), despuesDe } = {}) {
   const manana = diaISO(ahora + MS_DIA);
@@ -291,7 +306,7 @@ export function nuevasOfertas(esperas = {}, agenda = {}, ocupacion = {}, { ahora
   const out = [];
   for (const [pac, e] of lista) {
     if (e.oferta && e.oferta.vence > ahora) continue;
-    for (const f of fechasAbiertas(agenda, { ahora, despuesDe: diaISO(ahora) })) {
+    for (const f of fechasPaciente(agenda, { ahora })) {
       if (f > limite || (e.antesDe && f >= e.antesDe)) break;
       const libre = horariosLibres(agenda[f], ocup[f], e.tipo, { ahora, fecha: f }).find((l) => !e.ofrecidos?.[`${f}_${l.hora}`]);
       if (!libre) continue;

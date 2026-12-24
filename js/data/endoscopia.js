@@ -31,7 +31,7 @@ export const configCompleta = (c) => ({ ...CONFIG_DEFECTO, ...(c || {}), medico:
 
 /* ---------- Paciente ---------- */
 /** perfil: hace falta con «datos» para recalcular el riesgo (edad y sexo) que ve el médico en su lista. */
-export async function guardarEndoPaciente(uid, { datos, pre }, perfil = null) {
+export async function guardarEndoPaciente(uid, { datos, pre, tipo }, perfil = null) {
   const c = {};
   if (datos) {
     const d = limpiarDatos(datos);
@@ -48,6 +48,7 @@ export async function guardarEndoPaciente(uid, { datos, pre }, perfil = null) {
     }
   }
   if (pre) c[`pacientes/${uid}/endo/pre`] = limpiarPre(pre);
+  if (tipo && E.ESTUDIOS[tipo]) c[`pacientes/${uid}/endo/tipo`] = tipo; // el estudio que eligió, para seguir donde quedó
   c[`pacientes/${uid}/endo/actualizado`] = B().TS;
   await B().actualizar('', c);
 }
@@ -138,6 +139,7 @@ export async function reservar(uid, perfil, { tipo, fecha, libre, datos, pre, fi
     medico: limpiar(config?.medico?.nombre, 80) || null,
     creado: ahora, historial: { [B().nuevaClave()]: { cuando: ahora, que: 'Turno pedido: falta que el médico lo confirme', por: 'paciente' } },
   };
+  c[`pacientes/${uid}/endo/tipo`] = null;
   c[`estadoTurno/${codigo}`] = { t: id, estado: 'pedido', tipo, fecha, hora: libre.hora, reprogramaciones: 0, actualizado: ahora };
   try { await B().actualizar('', c); }
   catch (e) { if (/permission|PERMISSION/i.test(`${e.code} ${e.message}`)) throw Object.assign(new Error('ocupado'), { code: 'endo/ocupado' }); throw e; }

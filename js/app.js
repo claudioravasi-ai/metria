@@ -19,6 +19,7 @@ function splash(texto = 'Cargando…') {
 }
 
 async function salir(motivo) {
+  await actual?.guardar?.(); // lo que el paciente llevaba completado del pedido
   // Historial general: queda quién salió y si fue por inactividad (antes de cerrar la sesión, que después ya no se puede escribir)
   if (actual) await historial(motivo === 'inactividad' ? 'salida-inactividad' : 'salida', { pac: actualPac });
   fijarActor(null); actualPac = null;
@@ -69,7 +70,7 @@ async function alCambiar(u) {
   historial('ingreso', { pac: actualPac });
   if (destino && !location.hash) history.replaceState(null, '', location.pathname + destino);
   destino = null;
-  actual = perfil.rol === 'medico' ? appMedico(perfil, { onSalir: () => salir() }) : appPaciente(perfil, { onSalir: () => salir() });
+  actual = perfil.rol === 'medico' ? appMedico(perfil, { onSalir: () => salir() }) : appPaciente(perfil, { onSalir: () => salir(), onBorrado: () => { actual = null; ultimoUid = undefined; fijarActor(null); alCambiar(u); } });
 }
 
 async function iniciar() {

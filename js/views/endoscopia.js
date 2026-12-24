@@ -341,6 +341,29 @@ function hojaTurno(t, { docs, paciente, config }) {
 /* ======================= PACIENTE ======================= */
 
 const W = { uid: null }; // borrador del asistente (sobrevive a las actualizaciones en vivo)
+/* Pedido sin terminar (24-12-2026): ctx.nuevo = todavía no tiene nada en la app (ni turnos, ni estudios, ni mensajes…). */
+const instantanea = () => JSON.stringify([W.d, W.pre, W.tipo]);
+/** Guarda lo que haya completado hasta ahora, aunque falten datos. Se llama al irse de la app: no hay relojes. */
+export async function guardarBorradorEndo() {
+  if (!W.nuevo || !W.d || !W.foto || !['datos', 'pre', 'turno', 'docs'].includes(W.paso)) return false;
+  const foto = instantanea();
+  if (foto === W.foto) return false;
+  W.foto = foto;
+  try { await D.guardarEndoPaciente(W.uid, { datos: W.d, pre: W.pre, tipo: W.tipo }, W.perfil); return true; } catch (e) { W.foto = ''; console.warn('Borrador', e); return false; }
+}
+export const olvidarBorradorEndo = () => { W.uid = null; W.d = W.pre = null; W.nuevo = false; };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') guardarBorradorEndo(); });
+/** «a las 14:35 h», «mañana a las 00:20 h» o «el 23/1» (si espera estudios). */
+export function plazoBorrador(pac) {
+  const ahora = B().ahora(), l = E.limiteBorrador(pac), d = new Date(l), hh = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} h`;
+  return { vencido: l <= ahora, largo: l - ahora > 2 * 86400000, texto: l - ahora > 2 * 86400000 ? `el ${E.fechaLarga(E.diaISO(l))}` : `${E.diaISO(l) === E.diaISO(ahora) ? '' : 'mañana '}a las ${hh}`.trim() };
+}
+const avisoBorrador = (ctx) => {
+  if (!ctx.nuevo) return null;
+  const p = plazoBorrador(ctx.pac);
+  return aviso('info', h('span', h('strong', p.largo ? `Guardamos tus datos hasta ${p.texto}, porque estás esperando estudios. ` : `Guardamos lo que completes por ${E.HORAS_BORRADOR} horas. `),
+    p.largo ? 'Si para entonces no pediste el turno, se borran y empezás de nuevo.' : 'Si te falta un dato, buscalo y volvé: seguís donde quedaste. Si no terminás el pedido, se borra y empezás de nuevo.'));
+};
 /** Al volver a la sección desde otra, el ticket recién sacado deja lugar a «Mis turnos». */
 export function alEntrarEndo() { if (W.paso === 'ticket') W.paso = null; }
 
@@ -373,9 +396,12 @@ function preguntarTardia(t, cfg) {
 
 export function vistaEndoPaciente(ctx) {
   const { uid, perfil, pac } = ctx;
-  if (W.uid !== uid) Object.assign(W, { uid, paso: null, d: null, pre: null, tipo: null, fecha: null, libre: null, ia: undefined, ultimo: null, ordenes: [], sinOrden: false, tengoOrden: false });
+  if (W.uid !== uid) Object.assign(W, { uid, paso: null, d: null, pre: null, tipo: null, fecha: null, libre: null, ia: undefined, ultimo: null, ordenes: [], sinOrden: false, tengoOrden: false, foto: null });
+  if (!W.d && E.ESTUDIOS[pac.endo?.tipo]) W.tipo = pac.endo.tipo;
+  W.nuevo = !!ctx.nuevo; W.perfil = perfil;
   W.d ||= prellenar(perfil, pac);
   W.pre ||= JSON.parse(JSON.stringify(pac.endo?.pre || {}));
+  if (W.foto === null) { W.foto = ''; queueMicrotask(() => { W.foto = instantanea(); }); }
   const cfg = D.configCompleta(ctx.config);
   const activos = Object.entries(ctx.turnos || {}).filter(([, t]) => E.turnoActivo(t)).sort((a, b) => a[1].fecha.localeCompare(b[1].fecha));
   const conInforme = Object.values(ctx.turnos || {}).some((t) => t.informe?.resultado);
@@ -388,8 +414,8 @@ export function vistaEndoPaciente(ctx) {
   const cab0 = heroe('endoscopia', 'Turnos de endoscopia', 'Pedí tu turno de endoscopia alta, baja o ambas en 4 pasos, desde el teléfono, la tablet o la computadora.');
   const cab = ['docs', 'ticket'].includes(W.paso) ? cab0 : h('div.endo-cab', cab0, traba ? aviso('aviso', h('span', h('strong', `Vas a poder pedir otro turno desde el ${E.fechaLarga(traba)}. `), 'Cancelaste con menos de 48 h y sin razón médica. Si fue una urgencia o un error, avisale al consultorio desde «Mensajes»: ellos lo pueden destrabar.')) : bloqueEspera(ctx, ir, cfg));
   switch (W.paso) {
-    case 'datos': return h('div.seccion', cab, pasosEndo(0), pasoDatos(ctx, ir));
-    case 'pre': return h('div.seccion', cab, pasosEndo(1), pasoPre(ctx, ir, cfg));
+    case 'datos': return h('div.seccion', cab, pasosEndo(0), avisoBorrador(ctx), pasoDatos(ctx, ir));
+    case 'pre': return h('div.seccion', cab, pasosEndo(1), avisoBorrador(ctx), pasoPre(ctx, ir, cfg));
     case 'ordenes': return h('div.seccion', cab, pasosEndo(1), pasoOrdenes(ctx, ir, cfg));
     case 'turno': return h('div.seccion', cab, pasosEndo(2), pasoTurno(ctx, ir, cfg));
     case 'docs': return h('div.seccion', cab, pasosEndo(3), pasoDocs(ctx, ir, cfg));
@@ -423,7 +449,7 @@ function bloqueEspera(ctx, ir, cfg) {
         h('button.btn-link.oferta-no', { type: 'button', onclick: async () => { await D.rechazarOferta(ctx.uid, e); toast('Listo: seguís en la lista para el próximo lugar', 'ok'); } }, 'No me sirve')));
   }
   return h('div.espera-bloque', h('div.espera-estado', icono('reloj', { tam: 18 }),
-    h('span', h('strong', 'Estás en la lista de espera '), `para ${E.ESTUDIOS[e.tipo]?.corto || 'tu estudio'}${e.antesDe ? `, para adelantar tu turno del ${E.fechaCorta(e.antesDe)}` : ''}. Si se libera un lugar te avisamos por correo y lo ves acá.`),
+    h('span', h('strong', 'Estás en la lista de espera '), `para ${E.ESTUDIOS[e.tipo]?.corto || 'tu estudio'}${e.antesDe ? `, para adelantar tu turno del ${E.fechaCorta(e.antesDe)}` : ''}. ${e.antesDe && e.antesDe <= E.primerDiaPaciente(ahora) ? `Tu turno ya está cerca: los lugares se ofrecen con ${E.DIAS_ANTICIPACION} días de anticipación.` : 'Si se libera un lugar te avisamos por correo y lo ves acá.'}`),
     h('button.btn-link', { type: 'button', onclick: async () => { await D.salirEspera(ctx.uid, e); toast('Saliste de la lista de espera', 'ok'); } }, 'Salir de la lista')),
     listaAnonima(ctx));
 }
@@ -452,22 +478,24 @@ function pasosEndo(actual) {
 
 function portadaEndo(ctx, ir, cfg, activos) {
   const ev = E.evaluarPrequirurgico(ctx.pac.endo?.pre, B().ahora(), cfg.validez);
-  const hayFechas = E.fechasAbiertas(ctx.agenda, { ahora: B().ahora() }).length;
+  const hayFechas = E.fechasPaciente(ctx.agenda, { ahora: B().ahora() }).length;
+  const empezado = ctx.nuevo && ctx.pac.endo?.actualizado, plazo = empezado ? plazoBorrador(ctx.pac) : null;
   const paso = (n, ic, t, d) => h('li.endo-paso', h('span.endo-paso-n', icono(ic, { tam: 20 })), h('div', h('strong', `${n}. ${t}`), h('p', d)));
   const ordenes = ctx.pac.endo?.ordenes;
   return h('div.endo-portada',
-    ordenes && !ev.completo ? aviso('aviso', h('span', h('strong', 'Bienvenido/a de nuevo. '), `El ${fecha(ordenes.fecha)} te dimos las órdenes del prequirúrgico. Cuando tengas los resultados, cargá las fechas y elegí tu turno.`)) : null,
+    plazo && !(ordenes && !ev.completo) ? aviso('aviso', h('span', h('strong', 'Tenés un pedido sin terminar. '), plazo.vencido ? 'Está por borrarse: seguilo ahora.' : `Guardamos lo que completaste hasta ${plazo.texto.replace(/^a /, '')}.`)) : null,
+    ordenes && !ev.completo ? aviso('aviso', h('span', h('strong', 'Bienvenido/a de nuevo. '), `El ${fecha(ordenes.fecha)} te dimos las órdenes del prequirúrgico. Cuando tengas los resultados, cargá las fechas y elegí tu turno.${plazo ? ` Guardamos tus datos hasta ${plazo.texto.replace(/^a /, '')}.` : ''}`)) : null,
     h('section.endo-hero', { style: estiloSeccion('endoscopia') },
       h('div.endo-hero-txt',
         h('h2', 'Tu turno, sin filas ni llamados'),
         h('p', 'Te pedimos tus datos, revisamos tu orden y los estudios previos, elegís el día y, cuando tu médico lo confirma, te llega por correo el ticket con QR para presentar en Admisión.'),
         h('div.botones',
-          h('button.btn.btn--primario.btn--grande.btn--brillo', { type: 'button', onclick: () => ir('datos') }, icono('calendario', { tam: 18 }), 'Solicitar turno'),
+          h('button.btn.btn--primario.btn--grande.btn--brillo', { type: 'button', onclick: () => ir(empezado && !faltaSalud(ctx) ? 'pre' : 'datos') }, icono('calendario', { tam: 18 }), empezado ? 'Seguir con mi pedido' : 'Solicitar turno'),
           activos.length ? h('button.btn.btn--vidrio.btn--grande', { type: 'button', onclick: () => ir('mis') }, icono('ticket', { tam: 18 }), 'Mis turnos') : null)),
       h('div.endo-hero-ticket', { 'aria-hidden': 'true' }, h('div.mini-pase', h('span'), h('i'), h('b', 'MTR-····-····')))),
     h('ol.endo-pasos', paso(1, 'datos', 'Tus datos', 'Cobertura, acompañante, motivo y antecedentes.'),
       paso(2, 'matraz', 'Orden y estudios previos', 'La orden del estudio que te indicaron, el laboratorio, el ECG con lectura cardiológica y la valoración anestesiológica. Si te falta un estudio previo, te damos la orden firmada.'),
-      paso(3, 'calendario', 'Turno', 'Elegís el día y la hora entre las fechas que abrió el médico.'),
+      paso(3, 'calendario', 'Turno', `Elegís el día y la hora, con al menos ${E.DIAS_ANTICIPACION} días de anticipación.`),
       paso(4, 'editar', 'Consentimiento', 'Lo leés y firmás con el dedo. Tu médico confirma el turno y te llegan la preparación y el ticket.')),
     hayFechas ? null : aviso('info', 'Por ahora no hay fechas abiertas. Podés adelantar los pasos 1 y 2: cuando el médico abra fechas, vas a poder elegir.'));
 }
@@ -503,7 +531,7 @@ function pasoDatos(ctx, ir) {
       h('div.campo.campo--ancho', h('label', { for: 'endo-mot' }, 'Contanos brevemente (opcional)'), h('textarea#endo-mot', { rows: 2, maxlength: 300, value: d.motivoTexto || '', oninput: (e) => { d.motivoTexto = e.target.value; } })))),
     tarjeta('Tu salud', { icono: 'corazon', seccion: 'endoscopia' },
       h('p.ayuda', 'Con esto el equipo prepara tu estudio y tu sedación. Respondé todo: si algo no lo sabés, elegí «No lo sé» y lo vemos juntos.'), salud.el),
-    err, h('div.falta-boton', { 'aria-live': 'polite' }), h('div.botones.endo-nav', h('button.btn.btn--suave', { type: 'button', onclick: () => ir('inicio') }, 'Volver'), btn));
+    err, h('div.falta-boton', { 'aria-live': 'polite' }), h('div.botones.endo-nav', ctx.nuevo ? h('button.btn.btn--suave', { type: 'button', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; const cambio = instantanea() !== W.foto, ok = await guardarBorradorEndo(); if (cambio && !ok) { b.disabled = false; toast('No se pudo guardar. Revisá la conexión.', 'error'); return; } toast('Guardado. Volvé cuando tengas lo que falta.', 'ok', 5000); ir('inicio'); } }, 'Guardar y volver después') : h('button.btn.btn--suave', { type: 'button', onclick: () => ir('inicio') }, 'Volver'), btn));
   /** Lo que falta para seguir: [qué, adónde ir]. El botón queda apagado hasta que no falte nada. */
   const pendientes = () => {
     const a = (sel) => () => { const x = form.querySelector(sel); x?.scrollIntoView({ block: 'center', behavior: 'smooth' }); x?.focus({ preventScroll: true }); }, n = salud.faltan().length;
@@ -527,7 +555,7 @@ function pasoDatos(ctx, ir) {
     e.preventDefault();
     if (pendientes().length) { revisar(); return; }
     btn.disabled = true;
-    try { await D.guardarEndoPaciente(ctx.uid, { datos: d }, ctx.perfil); ir('pre'); }
+    try { await D.guardarEndoPaciente(ctx.uid, { datos: d }, ctx.perfil); W.foto = instantanea(); ir('pre'); }
     catch (er) { console.error(er); err.textContent = 'No se pudo guardar. Intentá de nuevo.'; btn.disabled = false; }
   });
   return form;
@@ -554,7 +582,7 @@ function pasoPre(ctx, ir, cfg) {
           h('button.btn.btn--suave', { type: 'button', onclick: guardarY('inicio', W.ordenes?.length ? 'Guardamos tus respuestas. La orden del estudio la subís cuando vuelvas a pedir el turno.' : 'Guardamos tus respuestas. Volvé cuando tengas todo.') }, 'Guardar y volver después')) : null));
   };
   const guardarY = (paso, msg) => async () => {
-    try { await D.guardarEndoPaciente(ctx.uid, { pre }); if (msg) toast(msg, 'ok', 5000); ir(paso); } catch { toast('No se pudo guardar', 'error'); }
+    try { await D.guardarEndoPaciente(ctx.uid, { pre, tipo: W.tipo }); W.foto = instantanea(); if (msg) toast(msg, 'ok', 5000); ir(paso); } catch { toast('No se pudo guardar', 'error'); }
   };
   const tarjetaReq = (r) => {
     pre[r.id] ||= {};
@@ -731,7 +759,7 @@ function pasoTurno(ctx, ir, cfg) {
   const ev = E.evaluarPrequirurgico(ctx.pac.endo?.pre, B().ahora(), cfg.validez);
   if (!W.tipo || (!ev.completo && !(W.tipo === 'rsc' && !cfg.rscSedacion))) { W.paso = 'pre'; return pasoPre(ctx, ir, cfg); }
   const ahora = B().ahora();
-  const fechas = E.fechasAbiertas(ctx.agenda, { ahora });
+  const fechas = E.fechasPaciente(ctx.agenda, { ahora });
   const est = E.ESTUDIOS[W.tipo];
   let cuerpo;
   if (!fechas.length) cuerpo = vacio('calendario', 'No hay fechas abiertas', 'Anotate en la lista de espera: cuando el médico abra fechas te ofrecemos el primer lugar por correo.', ctx.espera ? null : h('button.btn.btn--primario', { type: 'button', onclick: () => anotarme(ctx, { tipo: W.tipo }) }, icono('reloj', { tam: 16 }), 'Anotarme en la lista de espera'));
@@ -754,7 +782,8 @@ function pasoTurno(ctx, ir, cfg) {
       sel && !ctx.espera ? h('p.ayuda.espera-link', '¿Ninguna fecha te sirve? ', h('button.btn-link', { type: 'button', onclick: () => anotarme(ctx, { tipo: W.tipo }) }, 'Anotate en la lista de espera'), ' y te avisamos si se libera un lugar.') : null);
   }
   return h('div.endo-turno',
-    h('div.endo-elegido', { style: { '--c1': est.c1, '--c2': est.c2 } }, h('strong', est.corto), h('span', `${est.simple ? 'Turno simple' : 'Turno doble'} · dura ${est.dura}`)), cuerpo,
+    h('div.endo-elegido', { style: { '--c1': est.c1, '--c2': est.c2 } }, h('strong', est.corto), h('span', `${est.simple ? 'Turno simple' : 'Turno doble'} · dura ${est.dura}`)),
+    h('p.endo-intro.anticipacion', `Los turnos se piden con al menos ${E.DIAS_ANTICIPACION} días de anticipación, para que hagas la preparación y se revisen tus estudios. Podés elegir desde el ${E.fechaLarga(E.primerDiaPaciente(ahora))}.`), cuerpo,
     h('div.botones.endo-nav',
       h('button.btn.btn--suave', { type: 'button', onclick: () => ir('pre') }, icono('flechaIzq', { tam: 16 }), 'Orden y estudios'),
       h('button.btn.btn--primario.btn--grande', { type: 'button', disabled: !(W.tipo && W.fecha && W.libre), onclick: () => { W.ia = undefined; ir('docs'); } }, 'Continuar', icono('flechaDer', { tam: 18 }))));
@@ -763,7 +792,8 @@ function pasoTurno(ctx, ir, cfg) {
 /* ---------- Paso 4: consentimiento, preparación y firma ---------- */
 function pasoDocs(ctx, ir, cfg) {
   if (faltaSalud(ctx)) { W.paso = 'datos'; return pasoDatos(ctx, ir); }
-  if (!W.tipo || !W.fecha || !W.libre) { W.paso = 'turno'; return pasoTurno(ctx, ir, cfg); }
+  // La oferta de la lista de espera ya respetó los 7 días cuando se hizo
+  if (!W.tipo || !W.fecha || !W.libre || (!W.enEspera && W.fecha < E.primerDiaPaciente(B().ahora()))) { W.libre = null; W.paso = 'turno'; return pasoTurno(ctx, ir, cfg); }
   const perfil = ctx.perfil;
   const turno = { tipo: W.tipo, fecha: W.fecha, hora: W.libre.hora };
   const datos = ctx.pac.endo?.datos || W.d;
@@ -879,7 +909,7 @@ function misTurnos(ctx, ir, cfg, activos) {
         lineaEstado(t),
         accionesTurno(ctx, id, t, docs, nombre),
         h('details.plegable', h('summary', h('span', 'Preparación, recomendaciones y consentimiento'), icono('chevronAbajo', { tam: 18 })), h('div.plegable-cuerpo', t.docsAprobados ? docsAprobados(t) : bloqueDocs(docs, null), tarjeta('Consentimiento', { icono: 'editar' }, firmasHTML(t), h('p.ayuda', 'El día del estudio llevá tu DNI: lo firmás de puño y letra al llegar.'), h('div.botones', h('button.btn.btn--suave', { type: 'button', onclick: () => verConsentimiento(t, docs, ctx.perfil.dni) }, icono('ojo', { tam: 16 }), 'Ver el consentimiento')), selloConsentimiento(t)))),
-        t.estado === 'confirmado' && !ctx.espera ? h('button.btn.btn--suave', { type: 'button', onclick: () => anotarme(ctx, { tipo: t.tipo, antesDe: t.fecha, turno: id }) }, icono('reloj', { tam: 16 }), 'Avisame si se libera un lugar antes') : null,
+        t.estado === 'confirmado' && !ctx.espera && t.fecha > E.primerDiaPaciente(B().ahora()) ? h('button.btn.btn--suave', { type: 'button', onclick: () => anotarme(ctx, { tipo: t.tipo, antesDe: t.fecha, turno: id }) }, icono('reloj', { tam: 16 }), 'Avisame si se libera un lugar antes') : null,
         ['pedido', 'confirmado', 'suspendido'].includes(t.estado) ? h('button.btn-link.btn-peligro', { type: 'button', onclick: async () => {
           const tarde = E.dentroDe48h(t, B().ahora());
           const tardia = tarde ? await preguntarTardia(t, cfg) : null;
@@ -1773,7 +1803,7 @@ function envioDeEjemplo(tipo, ctx, cfgActual) {
 function tabAgenda(ctx) {
   const cfg = D.configCompleta(ctx.config);
   const ahora = B().ahora();
-  const st = { fecha: hoyISO(ahora + 86400000), desde: '08:00', hasta: '12:00', minutos: String(cfg.minutos || 30), repetir: '1' };
+  const st = { fecha: E.primerDiaPaciente(ahora), desde: '08:00', hasta: '12:00', minutos: String(cfg.minutos || 30), repetir: '1' };
   const f = (etq, k, props) => { const c = campo(etq, { ...props, value: st[k] }); c.querySelector('input,select').addEventListener('input', (e) => { st[k] = e.target.value; }); c.querySelector('select')?.addEventListener('change', (e) => { st[k] = e.target.value; }); return c; };
   const btn = h('button.btn.btn--primario', { type: 'button' }, icono('mas', { tam: 16 }), 'Abrir fecha');
   btn.onclick = async () => {
@@ -1800,6 +1830,7 @@ function tabAgenda(ctx) {
         f('Duración de cada cupo', 'minutos', { type: 'select', opciones: [['20', '20 min'], ['30', '30 min'], ['40', '40 min'], ['45', '45 min'], ['60', '60 min']] }),
         f('Repetir', 'repetir', { type: 'select', opciones: [['1', 'Solo esa fecha'], ['4', 'Mismo día 4 semanas'], ['8', 'Mismo día 8 semanas'], ['12', 'Mismo día 12 semanas']] })),
       h('p.ayuda', 'El turno simple (VEDA o VCC) usa 1 cupo; el doble (VEDA + VCC), 2 cupos seguidos. Al abrir fechas, los turnos suspendidos se reprograman solos.'),
+      h('p.ayuda', `Los pacientes piden con al menos ${E.DIAS_ANTICIPACION} días de anticipación: hoy ven las fechas desde el ${E.fechaLarga(E.primerDiaPaciente(ahora))}. En una fecha más cercana el lugar lo das vos, con «Cambiar día u hora» en un turno ya pedido.`),
       h('div.botones', btn)),
     tarjeta('Fechas abiertas', { icono: 'ticket', seccion: 'endoscopia' },
       fechas.length ? h('ul.agenda-lista', ...fechas.map((fe) => {

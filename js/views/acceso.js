@@ -425,6 +425,7 @@ export function pantallaCompletarAlta(u, onListo) {
   const form = h('form.form-acceso.form-acceso--ancho', { novalidate: true },
     pasos(2),
     aviso('ok', h('span', h('strong', 'Correo validado: '), email || 'tu correo')),
+    yaTiene ? null : aviso('info', '¿Ya habías cargado tus datos? Si el pedido de turno queda sin terminar, se borran a las 2 horas (o a los 30 días si estabas esperando estudios). Completalos de nuevo.'),
     yaTiene ? h('p.resumen-alta', icono('usuario', { tam: 16 }), `${d.nombre} ${d.apellido} · DNI ${Number(d.dni).toLocaleString('es-AR')}`) : null,
     h('div.grid-form',
       yaTiene ? null : [f('Nombre', 'nombre', { maxlength: 60 }), f('Apellido', 'apellido', { maxlength: 60 }), f('DNI', 'dni', { inputmode: 'numeric', maxlength: 10 })],

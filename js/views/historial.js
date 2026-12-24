@@ -28,6 +28,7 @@ const VERBO = {
   'verifico-identidad': 'verificó la identidad',
   'quito-verificacion': 'quitó la verificación de identidad',
   'turno-endoscopia': 'pidió un turno de endoscopia', 'entrego-receta': 'entregó la receta de la preparación', 'descargo-receta': 'descargó la receta de la preparación', 'vio-receta': 'abrió la receta de la preparación', 'vio-orden-medica': 'abrió la orden médica del paciente',
+  'pedido-sin-terminar': 'borró los datos de un paciente que no terminó de pedir el turno',
   'orden-prequirurgico': 'emitió órdenes del prequirúrgico',
   'cambio-tratamiento': 'cambió el tratamiento sugerido', 'cambio-textos': 'editó los textos del riesgo o la prioridad',
   'informe-endoscopia': 'cargó el informe de endoscopia',
