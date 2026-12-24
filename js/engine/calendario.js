@@ -356,3 +356,53 @@ export function calendario(seguimiento, { desde, anios = 10, tipos = null, estad
 export function controlesParaAvisar(controles, hoy) {
   return Object.entries(controles || {}).filter(([, c]) => ['provisorio', 'definitivo', 'turno'].includes(c.estado) && !c.avisado && diasEntre(hoy, fechaControl(c)) <= DIAS_AVISO_PACIENTE && fechaControl(c) >= hoy);
 }
+
+/* ---------- Controles que vienen del informe de LUMEN (23-12-2026) ----------
+   LUMEN pasa solo cuántos meses faltan para la próxima VEDA y/o VCC. Acá se convierten en controles iguales a los demás,
+   sin guardarlos dos veces: se calculan al leer. En seguimiento/<pac>/controles/lumen-… queda solo lo que cambió el médico
+   (fecha acordada, anulado, con turno) o el servidor (avisado). La misma cuenta está en avisosSeguimiento_ (Apps Script). */
+const PARTE_LUMEN = { veda: 'alta', vcc: 'baja' };
+const parteBase = (p) => (p === 'rsc' ? 'baja' : p);
+const partesDeTipo = (t) => (t === 'doble' ? ['alta', 'baja'] : t === 'veda' ? ['alta'] : ['baja']);
+export const sumarMesesISO = (iso, m) => {
+  const [a, b, c] = iso.split('-').map(Number), d = new Date(Date.UTC(a, b - 1 + m, 1));
+  d.setUTCDate(Math.min(c, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()));
+  return d.toISOString().slice(0, 10);
+};
+export const enCuanto = (m) => (m % 12 === 0 ? `${m / 12} año${m === 12 ? '' : 's'}` : `${m} mes${m === 1 ? '' : 'es'}`);
+export function controlesDeLumen(lumen) {
+  const out = {};
+  for (const [id, x] of Object.entries(lumen || {})) {
+    for (const [tipo, m] of Object.entries(x?.control || {})) {
+      if (!PARTE_LUMEN[tipo] || !(m > 0) || !x.fecha) continue;
+      out[`lumen-${id}-${tipo}`] = { lumen: true, estudio: `lumen-${id}`, hecho: x.fecha, parte: PARTE_LUMEN[tipo], tipo, orden: 0, intervalo: m, estado: x.muestras ? 'provisorio' : 'definitivo', fecha: sumarMesesISO(x.fecha, m),
+        regla: { texto: `Repetir la ${NOMBRE_ESTUDIO[tipo]} en ${enCuanto(m)}, según el informe firmado.`, guia: 'Informe de LUMEN', version: `estudio del ${x.fecha.split('-').reverse().join('/')}` } };
+    }
+  }
+  return out;
+}
+/** Suma a la ficha de seguimiento lo que informó LUMEN. En cada parte (alta / baja) vale solo el estudio más nuevo. */
+export function conLumen(seg, lumen) {
+  const nuevos = controlesDeLumen(lumen), informados = Object.values(lumen || {}).filter((x) => x?.control);
+  const propios = Object.fromEntries(Object.entries(seg?.controles || {}).filter(([k]) => !k.startsWith('lumen-')));
+  if (!informados.length) return seg ? { ...seg, controles: propios } : seg;
+  const ultimo = {};
+  const ver = (p, f) => { if (f && !(ultimo[p] >= f)) ultimo[p] = f; };
+  for (const e of Object.values(seg?.estudios || {})) partesDeTipo(e.tipo).forEach((p) => ver(p, e.fecha));
+  for (const x of informados) Object.keys(x.control).forEach((t) => ver(PARTE_LUMEN[t], x.fecha));
+  const viejo = (c, f) => ABIERTOS.includes(c.estado) && f && f < ultimo[parteBase(c.parte)];
+  const controles = {};
+  for (const [k, c] of Object.entries(propios)) controles[k] = viejo(c, seg.estudios?.[c.estudio]?.fecha) ? { ...c, estado: 'reemplazado' } : c;
+  for (const [k, c] of Object.entries(nuevos)) {
+    const g = seg?.controles?.[k] || {}, igual = !g.fecha || g.fecha === c.fecha;
+    const u = { ...c, ...(g.ajuste ? { ajuste: g.ajuste } : {}), ...(g.motivo ? { motivo: g.motivo } : {}), ...(g.turno ? { turno: g.turno } : {}), ...(g.unidoCon ? { unidoCon: g.unidoCon } : {}), ...(igual && g.avisado ? { avisado: g.avisado } : {}), ...(['anulado', 'turno'].includes(g.estado) ? { estado: g.estado } : {}) };
+    controles[k] = viejo(u, c.hecho) ? { ...u, estado: 'reemplazado' } : u;
+  }
+  return { ...seg, controles };
+}
+/** Lo mismo para todos los pacientes (médico). */
+export function todosConLumen(seg, lumen) {
+  const out = { ...seg };
+  for (const pac of new Set([...Object.keys(seg || {}), ...Object.keys(lumen || {})])) out[pac] = conLumen(seg?.[pac], lumen?.[pac]) || {};
+  return out;
+}

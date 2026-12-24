@@ -21,6 +21,7 @@ import { vistaPrivacidad } from './legal.js';
 import { vistaManual } from './manual.js';
 import { vistaPlan } from './plan.js';
 import { endoscopias } from '../data/lumen.js';
+import { conLumen } from '../engine/calendario.js';
 import { sumar, traidoDeLumen } from './lumen.js';
 import { recetaNueva } from './recetas.js';
 import { vistaMensajesPaciente, cerrarMensajes } from './mensajes.js';
@@ -73,21 +74,18 @@ export function appPaciente(perfil, { onSalir }) {
   bajas.push(B.escuchar(`turnosEndo/${uid}`, (v) => { S.turnos = v || {}; if (['endoscopia', 'inicio', 'estudios'].includes(seccion())) programar(); }));
   bajas.push(B.escuchar(`recetasPrep/${uid}`, (v) => { S.recetas = v || {}; if (['endoscopia', 'inicio'].includes(seccion())) programar(); }));
   bajas.push(B.escuchar(`estudiosLumen/${uid}`, (v) => {
-    S.lumen = v || {}; if (seccion() !== 'datos') programar();
+    S.lumen = v || {}; S.seg = conLumen(S.segBase, S.lumen); if (seccion() !== 'datos') programar();
     const enlace = traidoDeLumen(); // viene del botón «Sumar a METRIA» de LUMEN
     if (enlace) { ir('estudios'); setTimeout(() => sumar(uid, 'paciente', S.lumen, enlace), 60); }
   }));
   bajas.push(B.escuchar(`estudiosLumenLlave/${uid}`, (v) => { S.lumenLlaves = v || {}; if (seccion() === 'estudios') programar(); }));
   bajas.push(B.escuchar(`mensajesEstado/${uid}`, (v) => { S.msj = v; if (seccion() !== 'datos') programar(); }));
-  bajas.push(B.escuchar(`seguimiento/${uid}`, (v) => { S.seg = v; if (['endoscopia', 'inicio'].includes(seccion())) programar(); }));
+  bajas.push(B.escuchar(`seguimiento/${uid}`, (v) => { S.segBase = v; S.seg = conLumen(S.segBase, S.lumen); if (['endoscopia', 'inicio'].includes(seccion())) programar(); }));
   bajas.push(B.escuchar(`esperaEndo/${uid}`, (v) => { S.espera = v; if (['endoscopia', 'inicio'].includes(seccion())) programar(); }));
   bajas.push(B.escuchar('esperaAnon', (v) => { S.esperaAnon = v || {}; if (seccion() === 'endoscopia') programar(); }));
   bajas.push(B.escuchar('endoConfig', (v) => { S.endoConfig = v; if (seccion() === 'endoscopia') programar(); }));
   bajas.push(B.escucharDesde('agendaEndo', hoyISO(B.ahora()), (v) => { S.agenda = v || {}; if (seccion() === 'endoscopia') programar(); }));
   bajas.push(B.escucharDesde('ocupacionEndo', hoyISO(B.ahora()), (v) => { S.ocupacion = v || {}; if (seccion() === 'endoscopia') programar(); }));
-  // Lecturas informativas con IA (29-11-2026): solo las ve el paciente
-  bajas.push(B.escuchar(`lecturasIA/${uid}`, (v) => { S.lecturas = v || {}; if (seccion() === 'estudios') programar(); }));
-  bajas.push(B.escuchar(`lecturaIAPermiso/${uid}`, (v) => { S.permisoIA = v?.si === true; if (seccion() === 'estudios') programar(); }));
   bajas.push(B.escuchar(`compartidosPac/${uid}`, (v) => { S.compartidos = v || {}; if (seccion() === 'estudios') programar(); }));
   bajas.push(B.escuchar(`auditoria/${uid}`, (v) => { S.auditoria = v || {}; if (seccion() === 'privacidad') programar(); }));
   window.addEventListener('hashchange', render);
@@ -125,7 +123,7 @@ export function appPaciente(perfil, { onSalir }) {
       case 'laboratorio': contenido = seccionLaboratorio(ev, { rol: 'paciente', irDatos }); break;
       case 'plan': contenido = vistaPlan(ev, { rol: 'paciente' }); break;
       case 'tratamiento': contenido = vistaTratamientoPaciente({ ev, plan: S.pac.plan, tolerancia: S.pac.tolerancia, uid }); break;
-      case 'estudios': contenido = vistaEstudiosPaciente({ uid, estudios: S.estudios, compartidos: S.compartidos, lecturas: S.lecturas, permisoIA: S.permisoIA, lumen: S.lumen, llaves: S.lumenLlaves, turnos: S.turnos }); break;
+      case 'estudios': contenido = vistaEstudiosPaciente({ uid, estudios: S.estudios, compartidos: S.compartidos, lumen: S.lumen, llaves: S.lumenLlaves, turnos: S.turnos }); break;
       case 'endoscopia': contenido = vistaEndoPaciente({ uid, perfil: S.perfil, pac: S.pac, turnos: S.turnos, recetas: S.recetas, config: S.endoConfig, agenda: S.agenda, ocupacion: S.ocupacion, espera: S.espera, esperaAnon: S.esperaAnon, seg: S.seg, render: programar }); break;
       case 'mensajes': contenido = vistaMensajesPaciente({ uid, perfil: S.perfil, estado: S.msj, render: programar }); break;
       case 'privacidad': contenido = vistaPrivacidad({ uid, perfil: S.perfil, auditoria: S.auditoria, estudios: S.estudios }); break;

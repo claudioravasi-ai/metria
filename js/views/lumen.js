@@ -4,25 +4,26 @@ import { icono } from '../core/iconos.js';
 import { tarjeta, chip, aviso, vacio, modal, confirmar, toast, cargando, fechaHora } from '../core/ui.js';
 import { backend } from '../data/servicio.js';
 import { puedeEscanear, lectorQR, leerQRImagen } from '../ui/qr.js';
-import { TIPOS_LUMEN, leerEnlace, enlaceLumen, cabezal, sumarEstudio, quitarEstudio, endoscopias, cuentaPorTipo } from '../data/lumen.js';
+import { TIPOS_LUMEN, leerEnlace, enlaceLumen, cabezal, sumarEstudio, quitarEstudio, endoscopias, cuentaPorTipo, ponerAlDia, textoControl } from '../data/lumen.js';
 
 const aISO = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const verFecha = (iso) => iso.split('-').reverse().join('/');
 
 /** rol 'paciente' abre los informes; rol 'medico' ve cuáles hay y los puede sumar, pero la llave es solo del paciente. */
 export function tarjetaEndoscopias({ pac, rol, lumen, llaves = {}, turnos }) {
+  ponerAlDia(pac, lumen);
   const lista = endoscopias(lumen, turnos), ahora = backend().ahora(), esPac = rol === 'paciente';
   return tarjeta(esPac ? 'Tus endoscopías' : 'Endoscopías', { icono: 'endoscopio', seccion: 'endoscopia' },
     lista.length ? h('div.endo-cuenta', h('strong.num', String(lista.length)), h('span', lista.length === 1 ? 'estudio' : 'estudios'),
       h('div.endo-tipos', ...cuentaPorTipo(lista).map(([k, n]) => chip(`${TIPOS_LUMEN[k]}: ${n}`, 'neutro')))) : vacio('endoscopio', 'Todavía no hay endoscopías', esPac ? 'Cuando te hagas una, sumala con el QR del papel que te dieron.' : 'Se suman con el QR del informe de LUMEN.'),
     lista.length ? h('ul.endo-lista', ...lista.map((x) => fila(x))) : null,
     h('button.btn.btn--suave', { type: 'button', onclick: () => sumar(pac, rol, lumen) }, icono('qr', { tam: 16 }), 'Sumar con el QR del informe'),
-    esPac && lista.some((x) => x.id) ? h('p.ayuda', 'El informe se abre en LUMEN, la app de la Unidad de Endoscopia, y te pide el DNI. En Metria queda solo qué estudio fue y la fecha.') : null);
+    esPac && lista.some((x) => x.id) ? h('p.ayuda', 'El informe se abre en LUMEN, la app de la Unidad de Endoscopia, y te pide el DNI. En Metria quedan solo qué estudio fue, la fecha y tu próximo control.') : null);
 
   function fila(x) {
     const vencio = x.vence && x.vence < ahora;
     const nota = !x.id ? 'Realizado. Falta sumar el QR del informe.' : vencio ? 'El plazo para abrirlo terminó. Pedí uno nuevo en la Unidad de Endoscopia.' : x.vence ? `Se puede abrir hasta el ${verFecha(aISO(x.vence))}` : 'Informe en LUMEN';
-    return h('li', h('div', h('strong', TIPOS_LUMEN[x.tipo]), h('small', `${verFecha(x.fecha)} · ${esPac || !vencio ? nota : 'Venció el plazo para que el paciente lo abra'}`)),
+    return h('li', h('div', h('strong', TIPOS_LUMEN[x.tipo]), h('small', `${verFecha(x.fecha)} · ${esPac || !vencio ? nota : 'Venció el plazo para que el paciente lo abra'}`), textoControl(x) ? h('small.endo-control', h('strong', 'Próximo control: '), textoControl(x), x.muestras ? ' (puede cambiar con la anatomía patológica)' : '') : null),
       x.id ? h('div.endo-acc',
         esPac ? h('button.btn.btn--primario', { type: 'button', disabled: !llaves[x.id], onclick: () => window.open(enlaceLumen(x.id, llaves[x.id]), '_blank', 'noopener,noreferrer') }, vencio ? 'Probar abrir' : 'Abrir informe') : null,
         h('button.btn-link.btn-peligro', { type: 'button', onclick: async () => {
@@ -69,17 +70,18 @@ export function sumar(pac, rol, lumen, enlace = null) {
   const revisar = (e, c) => {
     const hoy = aISO(backend().ahora());
     const tipo = h('select', { id: 'lumen-tipo' }, ...Object.entries(TIPOS_LUMEN).map(([k, n]) => h('option', { value: k, selected: k === c.tipo }, n)));
-    const dia = h('input', { type: 'date', id: 'lumen-fecha', max: hoy, value: c.dia ? aISO(c.dia) : '', oninput: () => ver() });
+    const dia = h('input', { type: 'date', id: 'lumen-fecha', max: hoy, value: c.fecha || (c.dia ? aISO(c.dia) : ''), oninput: () => ver() });
     const btn = h('button.btn.btn--primario', { type: 'button', onclick: async () => {
       btn.disabled = true;
-      try { await sumarEstudio(pac, e, { tipo: tipo.value, fecha: dia.value, vence: c.vence }, rol); m.cerrar(); toast('Estudio sumado a la lista', 'ok'); }
+      try { await sumarEstudio(pac, e, { tipo: tipo.value, fecha: dia.value, vence: c.vence, control: c.control, muestras: c.muestras }, rol); m.cerrar(); toast('Estudio sumado a la lista', 'ok'); }
       catch (er) { console.error(er); toast('No se pudo guardar. Revisá la conexión.', 'error'); btn.disabled = false; }
     } }, 'Sumar a la lista');
     const falta = h('p.ayuda');
     const ver = () => { const ok = /^\d{4}-\d\d-\d\d$/.test(dia.value) && dia.value <= hoy; btn.disabled = !ok; falta.textContent = ok ? '' : 'Elegí la fecha del estudio (no puede ser futura).'; };
     ver();
     cuerpo.replaceChildren(h('p', h('strong', 'Encontramos el informe. '), 'Revisá que esté bien:'),
-      h('div.campo', h('label', { for: 'lumen-tipo' }, 'Estudio'), tipo), h('div.campo', h('label', { for: 'lumen-fecha' }, 'Fecha en que se hizo'), dia), falta, btn);
+      h('div.campo', h('label', { for: 'lumen-tipo' }, 'Estudio'), tipo), h('div.campo', h('label', { for: 'lumen-fecha' }, 'Fecha en que se hizo'), dia),
+      c.control ? h('p', h('strong', 'Próximo control: '), textoControl(c)) : h('p.ayuda', 'Este informe todavía no trae la fecha del próximo control: mirala adentro del informe.'), falta, btn);
   };
   pedir();
   m = modal({ titulo: 'Sumar una endoscopía', cuerpo, alCerrar: () => lector?.detener() });

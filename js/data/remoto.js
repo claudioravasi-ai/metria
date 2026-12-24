@@ -126,12 +126,6 @@ export async function iaEndo(datos) {
   const idToken = await auth.currentUser.getIdToken();
   return (await servidor('endoIA', { idToken, datos })).resultado;
 }
-/** Lectura informativa con IA (29-11-2026): el servidor comprueba el permiso del paciente y la guarda en lecturasIA. */
-export async function lecturaIA(datos) {
-  if (!CFG.codigosURL) throw Object.assign(new Error('sin servidor'), { code: 'ia/sin-servidor' });
-  const idToken = await auth.currentUser.getIdToken();
-  return servidor('lecturaIA', { idToken, ...datos });
-}
 /** Sello de tiempo del consentimiento guardado por el servidor (nadie lo puede cambiar desde la app). */
 export async function selloConsentimiento(codigo) {
   const idToken = await auth.currentUser.getIdToken();

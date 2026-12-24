@@ -57,6 +57,9 @@ export const MOTIVOS = [
   ['polipos', 'Seguimiento de pólipos o estudio anterior'],
   ['otro', 'Otro motivo'],
 ];
+/** Los motivos que marcó el paciente (uno o más), en el orden de la lista. Los turnos de antes traen uno solo, en «motivo». */
+export const motivosDe = (d) => { const l = Array.isArray(d?.motivos) ? d.motivos : Object.values(d?.motivos || {}); return MOTIVOS.map(([k]) => k).filter((k) => (l.length ? l.includes(k) : d?.motivo === k)); };
+export const textoMotivos = (d) => motivosDe(d).map((k) => MOTIVOS.find(([m]) => m === k)[1]).join(' · ');
 
 export const ANTECEDENTES = [
   ['anticoagulante', 'Tomo anticoagulantes (Sintrom, warfarina, apixabán, rivaroxabán, dabigatrán…)'],
@@ -339,6 +342,34 @@ export const turnoActivo = (t) => ['pedido', 'confirmado', 'suspendido', 'admiti
 export const sinValidar = (t) => t?.estado === 'pedido' || (t?.estado === 'suspendido' && !!t.sinValidar);
 /** Ocupación del día sin contar los cupos del propio turno (para moverlo de hora, también dentro del mismo día). */
 export const ocupacionSin = (ocupados = {}, id) => Object.fromEntries(Object.entries(ocupados || {}).filter(([, v]) => v !== id));
+
+/** ¿Lo autorizó Admisión? El aviso del paciente no alcanza para el médico. */
+export const autorizoAdmision = (t) => !!t?.autorizado && t.autorizadoPor !== 'paciente';
+/** Estado para el médico: «En condiciones» solo si lo marcó Admisión. */
+export const estadoMedico = (t) => estadoVisible(autorizoAdmision(t) ? t : { ...t, autorizado: null });
+/** Lo que puede dañar al paciente (en rojo) y lo que solo conviene saber. */
+const CLINICAS = /anticoagul|antiagreg|insulina|marcapasos|embarazo|alergia|anestesia/i;
+export function separarAlertas(lista = []) {
+  const graves = [], notas = [];
+  for (const a of lista || []) (/^(Elegí vos|Preparación cambiada)/.test(a) || !CLINICAS.test(a) ? notas : graves).push(a);
+  return { graves, notas };
+}
+/** Los cuatro controles del turno, siempre en el mismo orden (23-12-2026). estado: ok · falta · alto (no debería hacerse así) · espera. */
+export function controlesTurno(t, { config = {}, ahora = Date.now() } = {}) {
+  const sinSed = t.tipo === 'rsc' && !config.rscSedacion, pre = evaluarPrequirurgico(t.pre, ahora, config.validez), fo = ordenFalta(t), fc = firmasConsentimiento(t);
+  const noApto = pre.items.some((i) => i.estado === 'no-apto'), nom = { veda: 'VEDA', vcc: 'VCC', rsc: 'rectosigmoidoscopía' }, f = (x) => (x ? '✓' : 'falta');
+  const adm = autorizoAdmision(t) || t.estado === 'admitido', hayOrden = Object.keys(t.ordenMedica || {}).length;
+  return [
+    { id: 'pre', nombre: 'Prequirúrgico', icono: 'matraz', ...(sinSed ? { estado: 'ok', corto: 'No hace falta', detalle: ['Se hace sin sedación: no necesita prequirúrgico.'] }
+      : pre.completo ? { estado: 'ok', corto: 'Al día', detalle: [`Completo. Vence el ${new Date(pre.venceTodo).toLocaleDateString('es-AR')}.`] }
+        : { estado: noApto ? 'alto' : 'falta', corto: noApto ? 'Sin apto' : `${pre.faltan.length === 1 ? 'Falta 1 estudio' : `Faltan ${pre.faltan.length} estudios`}`, detalle: pre.faltan.map((i) => `${i.nombre}: ${i.texto.replace('No lo tenés', 'no lo tiene').replace('en que lo hiciste', 'en que se lo hizo').replace(/^./, (c) => c.toLowerCase())}.`) }) },
+    { id: 'orden', nombre: 'Orden médica', icono: 'archivo', ...(!fo.length ? { estado: 'ok', corto: 'Cargada', detalle: ['El paciente ya la subió.'] } : { estado: 'falta', corto: hayOrden ? `Falta ${fo.map((x) => nom[x]).join(' y ')}` : 'Sin cargar', detalle: ['La sube el paciente desde su app, en «Mis turnos».'] }) },
+    { id: 'admision', nombre: 'Admisión', icono: 'escudo', ...(adm ? { estado: 'ok', corto: 'Autorizado', detalle: [t.autorizadoPor === 'consultorio' ? 'Lo había marcado el consultorio.' : 'Lo autorizó Admisión y Egresos.'] }
+      : t.estado === 'pedido' ? { estado: 'espera', corto: 'Al confirmar', detalle: ['Primero confirmá el turno. Después el paciente pasa por Admisión y Egresos.'] }
+        : { estado: 'falta', corto: t.autorizado ? 'Avisó que sí' : 'Sin autorizar', detalle: [t.autorizado ? 'El paciente avisó que ya lo autorizó, pero Admisión todavía no lo marcó.' : 'Lo marca solo Admisión y Egresos, escaneando el QR del turno con su clave. Acá aparece solo.'] }) },
+    { id: 'cons', nombre: 'Consentimiento', icono: 'huella', ...(fc.completo ? { estado: 'ok', corto: 'Firmado', detalle: ['Están la firma del paciente y la del médico.'] } : { estado: 'falta', corto: fc.medico ? 'Falta el paciente' : fc.presencial ? 'Falta tu firma' : 'Faltan 2 firmas', detalle: [`Paciente en la app: ${f(fc.paciente)} · Paciente en el consultorio, con DNI: ${f(fc.presencial)} · Médico: ${f(fc.medico)}`] }) },
+  ];
+}
 
 /* ---------- Factores del paciente para adaptar los textos ---------- */
 export function factores(datos = {}, extra = {}) {

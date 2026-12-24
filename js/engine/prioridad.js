@@ -12,7 +12,7 @@
      registrada (Programa Nacional de Argentina y ESGE; USMSTF desde 45).
    ============================================================ */
 
-import { ESTUDIOS, turnoActivo } from './endoscopia.js';
+import { ESTUDIOS, turnoActivo, motivosDe } from './endoscopia.js';
 
 const fechaCorta = (f) => new Date(`${f}T12:00:00`).toLocaleDateString('es-AR', { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -29,10 +29,11 @@ const iso = (t) => new Date(t).toISOString().slice(0, 10);
 const sumarMeses = (f, m) => { const d = new Date(`${f}T12:00:00`); d.setMonth(d.getMonth() + m); return iso(d); };
 
 /**
+ * lumen: endoscopías sumadas desde LUMEN · controles: los de su seguimiento (acá se usan los que informó LUMEN)
  * fila: fila del índice ({ nac }) · turnos: { id: turno } del paciente · espera: entrada de la lista de espera
  * Devuelve { nivel, motivos[], riesgo (del último informe), proximo { fecha, que }, activo (turno vigente) }
  */
-export function prioridadPaciente({ fila = {}, turnos = {}, espera = null, ahora = Date.now() }) {
+export function prioridadPaciente({ fila = {}, turnos = {}, espera = null, lumen = {}, controles = {}, ahora = Date.now() }) {
   const lista = Object.values(turnos || {}).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
   const hoy = iso(ahora);
   const edad = fila.nac ? Math.floor((ahora - new Date(`${fila.nac}T12:00:00`)) / (365.25 * DIA)) : null;
@@ -44,19 +45,21 @@ export function prioridadPaciente({ fila = {}, turnos = {}, espera = null, ahora
   // 1) Síntomas de alarma en un pedido que todavía no se estudió
   const pendientes = lista.filter((t) => t.estado !== 'realizado' && t.estado !== 'cancelado');
   for (const t of pendientes) {
-    const al = ALARMA[t.datos?.motivo];
-    if (al) subir(1, `Síntoma de alarma: ${al} (NICE/BSG: estudio dentro de las 2 semanas)`);
+    const al = motivosDe(t.datos).map((k) => ALARMA[k]).filter(Boolean).join(' y ');
+    if (al) subir(1, `${al.includes(' y ') ? 'Síntomas' : 'Síntoma'} de alarma: ${al} (NICE/BSG: estudio dentro de las 2 semanas)`);
   }
 
   // 2) Último informe: lesión sospechosa y vigilancia
   const hechos = lista.filter((t) => t.informe?.resultado).sort((a, b) => b.fecha.localeCompare(a.fecha));
   const ultimo = hechos[0];
   let riesgo = null, proximo = null;
+  const deLumen = Object.entries(lumen || {}).flatMap(([, x]) => Object.keys(x?.control || {}).map((t) => ({ parte: t === 'veda' ? 'alta' : 'baja', fecha: x.fecha })));
+  const yaInformado = (p, f) => deLumen.some((x) => x.parte === (p === 'rsc' ? 'baja' : p) && x.fecha >= f);
   if (ultimo) {
     const res = ultimo.informe.resultado;
     riesgo = res.riesgo;
     for (const p of res.partes || []) {
-      if (!Number.isFinite(p.meses)) continue;
+      if (!Number.isFinite(p.meses) || yaInformado(p.id, ultimo.fecha)) continue;
       const fecha = p.fecha || sumarMeses(ultimo.fecha, p.meses);
       if (!proximo || fecha < proximo.fecha) proximo = { fecha, que: p.nombre };
       if (p.meses === 0) { subir(1, `${p.nombre}: conducta inmediata según el informe (${ultimo.fecha ? fechaCorta(ultimo.fecha) : ''})`); continue; }
@@ -69,8 +72,17 @@ export function prioridadPaciente({ fila = {}, turnos = {}, espera = null, ahora
     if (res.provisorio) motivos.push({ n: 9, m: 'Falta cargar la anatomía patológica (resultado provisorio)' });
   }
 
+  for (const c of Object.values(controles || {})) {
+    if (!c.lumen || !['provisorio', 'definitivo'].includes(c.estado)) continue;
+    const fecha = c.ajuste?.fecha || c.fecha, dias = (new Date(`${fecha}T12:00:00`) - ahora) / DIA, corto = c.intervalo <= 12, que = ESTUDIOS[c.tipo].corto;
+    if (!proximo || fecha < proximo.fecha) proximo = { fecha, que };
+    if (dias < 0) subir(corto ? 2 : 3, `${que}: control VENCIDO desde el ${fechaCorta(fecha)} (informe de LUMEN)`);
+    else if (dias <= 90 && corto) subir(2, `${que}: control el ${fechaCorta(fecha)} (informe de LUMEN)`);
+    else if (dias <= 365) subir(3, `${que}: control el ${fechaCorta(fecha)} (informe de LUMEN)`);
+  }
+
   // 3) Rastreo de cáncer colorrectal
-  const colonHecho = lista.some((t) => ['vcc', 'doble'].includes(t.tipo) && t.estado === 'realizado');
+  const colonHecho = lista.some((t) => ['vcc', 'doble'].includes(t.tipo) && t.estado === 'realizado') || Object.values(lumen || {}).some((x) => ['vcc', 'doble'].includes(x?.tipo));
   if (edad !== null && edad >= 50 && edad <= 75 && !colonHecho && !(activo && ['vcc', 'doble'].includes(activo.tipo))) {
     subir(3, `Rastreo de cáncer colorrectal pendiente (${edad} años, sin colonoscopia registrada en Metria)`);
   }

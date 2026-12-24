@@ -127,7 +127,7 @@ export async function guardarEstudio(pac, { id = null, estudio, antecedentes = {
   // Estudios previos de las mismas partes: sus controles abiertos quedan reemplazados por este estudio
   const partes = new Set(ev.resultado.partes.map((p) => p.id === 'rsc' ? 'baja' : p.id));
   for (const [cid, k] of Object.entries(controles)) {
-    if (k.estudio === eid || !C.ABIERTOS.includes(k.estado)) continue;
+    if (cid.startsWith('lumen-') || k.estudio === eid || !C.ABIERTOS.includes(k.estado)) continue;
     const otro = estudios[k.estudio];
     if (!otro || otro.fecha > e.fecha) continue;
     if (partes.has(k.parte === 'rsc' ? 'baja' : k.parte)) {
@@ -157,29 +157,32 @@ export async function guardarEstudio(pac, { id = null, estudio, antecedentes = {
   return { id: eid, evaluacion: ev, nuevos, antes };
 }
 
+/** Cambio sobre un control. Los que vienen de LUMEN se calculan al leer: al tocarlos se guardan enteros. */
+const cambiar = (pac, cid, c, partes) => (c?.lumen
+  ? { [`${base(pac)}/controles/${cid}`]: { ...c, ...partes } }
+  : Object.fromEntries(Object.entries(partes).map(([k, v]) => [`${base(pac)}/controles/${cid}/${k}`, v])));
+
 /** Cambia la fecha acordada de un control (con motivo). */
-export async function ajustarControl(pac, cid, fecha, motivo) {
+export async function ajustarControl(pac, cid, fecha, motivo, ctl = null) {
   await B().actualizar('', {
-    [`${base(pac)}/controles/${cid}/ajuste`]: { fecha, motivo: limpiar(motivo, 300) || 'Ajuste del médico', por: quien(), cuando: B().TS },
+    ...cambiar(pac, cid, ctl, { ajuste: { fecha, motivo: limpiar(motivo, 300) || 'Ajuste del médico', por: quien(), cuando: B().TS } }),
     [`${base(pac)}/historial/${B().nuevaClave()}`]: { cuando: B().TS, por: quien(), que: `Fecha de control ajustada al ${fecha}: ${limpiar(motivo, 300)}` },
   });
 }
 
 /** Anula un control (edad, decisión médica, fallecimiento…). */
-export async function anularControl(pac, cid, motivo) {
+export async function anularControl(pac, cid, motivo, ctl = null) {
   await B().actualizar('', {
-    [`${base(pac)}/controles/${cid}/estado`]: 'anulado',
-    [`${base(pac)}/controles/${cid}/motivo`]: limpiar(motivo, 300) || 'Anulado por el médico',
+    ...cambiar(pac, cid, ctl, { estado: 'anulado', motivo: limpiar(motivo, 300) || 'Anulado por el médico' }),
     [`${base(pac)}/historial/${B().nuevaClave()}`]: { cuando: B().TS, por: quien(), que: `Control anulado: ${limpiar(motivo, 300)}` },
   });
 }
 
 /** Une VEDA y VCC cercanas en la fecha más temprana. */
-export async function unirControles(pac, ids, fecha) {
+export async function unirControles(pac, ids, fecha, controles = {}) {
   const c = {};
   for (const cid of ids) {
-    c[`${base(pac)}/controles/${cid}/ajuste`] = { fecha, motivo: 'VEDA y VCC en el mismo día', por: quien(), cuando: B().TS };
-    c[`${base(pac)}/controles/${cid}/unidoCon`] = ids.find((x) => x !== cid);
+    Object.assign(c, cambiar(pac, cid, controles[cid], { ajuste: { fecha, motivo: 'VEDA y VCC en el mismo día', por: quien(), cuando: B().TS }, unidoCon: ids.find((x) => x !== cid) }));
   }
   c[`${base(pac)}/historial/${B().nuevaClave()}`] = { cuando: B().TS, por: quien(), que: `VEDA y VCC unidas para el ${fecha}` };
   await B().actualizar('', c);

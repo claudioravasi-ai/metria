@@ -29,6 +29,9 @@ async function salir(motivo) {
   await backend().salir();
 }
 
+// Sección a la que apunta el botón de un correo: se recuerda si primero hay que ingresar (24-12-2026)
+let destino = /^#(endoscopia|medicos)$/.exec(location.hash)?.[0] || null;
+
 async function alCambiar(u) {
   if (u?.uid === ultimoUid && actual) return; // mismo usuario (p. ej. refresco del token)
   ultimoUid = u?.uid ?? null;
@@ -64,6 +67,8 @@ async function alCambiar(u) {
   fijarActor(perfil);
   actualPac = perfil.rol === 'paciente' ? perfil.uid : null;
   historial('ingreso', { pac: actualPac });
+  if (destino && !location.hash) history.replaceState(null, '', location.pathname + destino);
+  destino = null;
   actual = perfil.rol === 'medico' ? appMedico(perfil, { onSalir: () => salir() }) : appPaciente(perfil, { onSalir: () => salir() });
 }
 

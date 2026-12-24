@@ -39,10 +39,12 @@ export async function guardarEndoPaciente(uid, { datos, pre }) {
 
 function limpiarDatos(d) {
   const ant = Object.fromEntries(E.ANTECEDENTES.map(([k]) => [k, !!d.antecedentes?.[k]]).filter(([, v]) => v));
+  const elegidos = E.motivosDe(d), mot = elegidos.length ? elegidos : ['otro'];
   return {
     cobertura: limpiar(d.cobertura, 80), afiliado: limpiar(d.afiliado, 40), telefono: limpiar(d.telefono, 25),
     acompNombre: limpiar(d.acompNombre, 80), acompTel: limpiar(d.acompTel, 25),
-    motivo: E.MOTIVOS.some(([k]) => k === d.motivo) ? d.motivo : 'otro', motivoTexto: limpiar(d.motivoTexto, 300),
+    // «motivo» queda con el primero, para los equipos que todavía no tomaron la versión nueva
+    motivo: mot[0], motivos: mot, motivoTexto: limpiar(d.motivoTexto, 300),
     derivante: limpiar(d.derivante, 80), peso: +d.peso || null, talla: +d.talla || null,
     alergias: limpiar(d.alergias, 200), medicacion: limpiar(d.medicacion, 300),
     antecedentes: ant, ...(ant.ostomia ? { ostomia: OSTOMIAS[d.ostomia] ? d.ostomia : 'nose' } : {}),
@@ -201,12 +203,12 @@ export async function marcarEstado(pacUid, id, t, estado, que) {
   });
 }
 
-/** Autorizado en Admisión y Egresos (lo avisa el paciente o lo marca el consultorio): el turno queda «En condiciones».
-    El paciente avisa que ya pasó por Admisión y Egresos: el recordatorio no aparece más. */
-export const marcarAutorizado = (pac, id, t, por = 'paciente') => B().actualizar('', {
-  [`turnosEndo/${pac}/${id}/autorizado`]: B().TS, [`turnosEndo/${pac}/${id}/autorizadoPor`]: por,
+/** El PACIENTE avisa que ya pasó por Admisión y Egresos: el recordatorio no aparece más. El médico lo ve como aviso, no como
+    autorizado: eso lo marca solo Admisión, con el QR y su clave (servidor, autorizarAdmision_). */
+export const marcarAutorizado = (pac, id, t) => B().actualizar('', {
+  [`turnosEndo/${pac}/${id}/autorizado`]: B().TS, [`turnosEndo/${pac}/${id}/autorizadoPor`]: 'paciente',
   [`estadoTurno/${t.codigo}/autorizado`]: true, [`estadoTurno/${t.codigo}/actualizado`]: B().TS,
-  [`turnosEndo/${pac}/${id}/historial/${B().nuevaClave()}`]: { cuando: B().TS, que: por === 'paciente' ? 'En condiciones: el paciente avisó que ya autorizó el estudio en Admisión y Egresos' : 'En condiciones: autorizado en Admisión y Egresos', por },
+  [`turnosEndo/${pac}/${id}/historial/${B().nuevaClave()}`]: { cuando: B().TS, que: 'En condiciones: el paciente avisó que ya autorizó el estudio en Admisión y Egresos', por: 'paciente' },
 });
 
 /* ---------- Orden médica (VEDA, VCC o ambas) ----------

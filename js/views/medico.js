@@ -20,7 +20,7 @@ import { libroPaciente } from './recetas.js';
 import { vistaSeguimientoMedico } from './seguimiento.js';
 import * as DE from '../data/endoscopia.js';
 import { ESTUDIOS, fechaCorta, hora as horaTurno } from '../engine/endoscopia.js';
-import { bandeja as bandejaSeg } from '../engine/calendario.js';
+import { bandeja as bandejaSeg, todosConLumen } from '../engine/calendario.js';
 import { prioridadPaciente, NIVELES } from '../engine/prioridad.js';
 import { CATEGORIAS as RIESGO_ENDO } from '../engine/vigilancia.js';
 import { campo, segmentado } from '../ui/campos.js';
@@ -93,7 +93,10 @@ export function appMedico(perfil, { onSalir }) {
   bajas.push(B.escuchar('turnosEndo', (v) => { S.endo.turnos = v || {}; endoVivo(); }));
   bajas.push(B.escuchar('recetasPrep', (v) => { S.endo.recetas = v || {}; endoVivo(); }));
   // Seguimiento a 10 años: estudios, hallazgos, histología y controles de todos los pacientes (en vivo)
-  bajas.push(B.escuchar('seguimiento', (v) => { S.seguimiento = v || {}; if (['seguimiento', 'endoscopia', 'panel'].includes(ruta().sec)) programar(); }));
+  const segVivo = () => { S.seguimiento = todosConLumen(S.segBase, S.lumen); if (['seguimiento', 'endoscopia', 'panel'].includes(ruta().sec)) programar(); };
+  bajas.push(B.escuchar('seguimiento', (v) => { S.segBase = v || {}; segVivo(); }));
+  // Endoscopías informadas en LUMEN: qué estudio, la fecha y el próximo control (nunca el informe)
+  bajas.push(B.escuchar('estudiosLumen', (v) => { S.lumen = v || {}; segVivo(); }));
   bajas.push(B.escuchar('solicitudes', (v) => { S.solicitudes = v || {}; if (ruta().sec === 'panel') programar(); }));
   if (perfil.titular) {
     bajas.push(B.escuchar('medicos', (v) => { S.medicos = v || {}; programar(); }));
@@ -148,8 +151,8 @@ export function appMedico(perfil, { onSalir }) {
     let contenido;
     if (r.sec === 'pacientes' && S.ficha) contenido = vistaFicha(r.tab);
     else if (r.sec === 'pacientes') contenido = vistaPacientes();
-    else if (r.sec === 'endoscopia') contenido = vistaEndoMedico({ perfil, indice: S.indice, ...S.endo, seguimiento: S.seguimiento, alGuardarTurno, abrirFicha, render: programar });
-    else if (r.sec === 'seguimiento') contenido = vistaSeguimientoMedico({ indice: S.indice, seguimiento: S.seguimiento, turnos: S.endo.turnos, alGuardarTurno, abrirFicha, render: programar });
+    else if (r.sec === 'endoscopia') contenido = vistaEndoMedico({ perfil, indice: S.indice, ...S.endo, seguimiento: S.seguimiento, lumen: S.lumen, alGuardarTurno, abrirFicha, render: programar });
+    else if (r.sec === 'seguimiento') contenido = vistaSeguimientoMedico({ indice: S.indice, seguimiento: S.seguimiento, lumen: S.lumen, turnos: S.endo.turnos, alGuardarTurno, abrirFicha, render: programar });
     else if (r.sec === 'mensajes') contenido = vistaMensajesMedico({ perfil, estados: S.msj, indice: S.indice, abrirFicha, render: programar });
     else if (r.sec === 'medicos' && perfil.titular) contenido = vistaMedicos();
     else if (r.sec === 'historial' && perfil.titular) contenido = vistaHistorial({ registros: S.historial, render: programar });
@@ -182,7 +185,7 @@ export function appMedico(perfil, { onSalir }) {
 
   /* ---------- Prioridad endoscópica (criterios publicados; ver engine/prioridad.js) ---------- */
   const prioridades = () => Object.fromEntries(Object.entries(S.indice).map(([uid, fila]) => [uid,
-    prioridadPaciente({ fila, turnos: S.endo.turnos?.[uid], espera: S.endo.esperas?.[uid], ahora: B.ahora() })]));
+    prioridadPaciente({ fila, turnos: S.endo.turnos?.[uid], espera: S.endo.esperas?.[uid], lumen: S.lumen?.[uid], controles: S.seguimiento?.[uid]?.controles, ahora: B.ahora() })]));
   const chipPrioridad = (pr) => (pr.nivel ? chip(NIVELES[pr.nivel].corto, NIVELES[pr.nivel].tono, 'endoscopio') : null);
   const chipRiesgo = (pr) => (pr.riesgo ? chip(RIESGO_ENDO[pr.riesgo].nombre, RIESGO_ENDO[pr.riesgo].tono, 'escudo') : null);
 

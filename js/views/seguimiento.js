@@ -14,6 +14,7 @@ import { campo, segmentado } from '../ui/campos.js';
 import { backend } from '../data/servicio.js';
 import * as S from '../data/seguimiento.js';
 import * as C from '../engine/calendario.js';
+import { TIPOS_LUMEN, endoscopias, ponerAlDia, textoControl } from '../data/lumen.js';
 import { CATEGORIAS, textoIntervalo } from '../engine/vigilancia.js';
 
 const B = () => backend();
@@ -49,7 +50,7 @@ export function vistaSeguimientoMedico(ctx) {
   if (M.pac && !ctx.indice?.[M.pac]) M.pac = null;
   const tabs = [['buscar', 'DNI y bandeja', 'buscar'], ['calendario', 'Calendario 10 años', 'calendario']];
   return h('div.seccion.seg',
-    heroe('seguimiento', 'Seguimiento endoscópico', 'Próximos controles de VEDA y VCC según los hallazgos y la anatomía patológica'),
+    heroe('seguimiento', 'Seguimiento endoscópico', 'Próximos controles de VEDA y VCC según el informe de cada estudio'),
     M.pac ? null : h('div.filtros', ...tabs.map(([k, t, ic]) => h('button.filtro', { type: 'button', 'aria-pressed': M.tab === k, onclick: () => { M.tab = k; ctx.render(); } }, icono(ic, { tam: 15 }), ` ${t}`))),
     M.pac ? fichaSeguimiento(ctx, M.pac) : M.tab === 'calendario' ? vistaCalendario(ctx) : vistaBuscar(ctx));
 }
@@ -133,29 +134,32 @@ function fichaSeguimiento(ctx, pac) {
   const controles = Object.entries(s.controles || {});
   const vigentes = controles.filter(([, c]) => C.VIGENTES.includes(c.estado)).sort((a, b) => C.fechaControl(a[1]).localeCompare(C.fechaControl(b[1])));
   const proyectados = controles.filter(([, c]) => c.estado === 'proyectado').sort((a, b) => a[1].fecha.localeCompare(b[1].fecha));
+  ponerAlDia(pac, ctx.lumen?.[pac]);
+  const deLumen = endoscopias(ctx.lumen?.[pac], null);
   const union = C.propuestaUnion(s.controles);
   const ant = { ...(s.antecedentes || {}) };
   const historial = Object.values(s.historial || {}).sort((a, b) => (b.cuando || 0) - (a.cuando || 0)).slice(0, 12);
   return h('div.seg-ficha',
     h('div.botones', h('button.btn.btn--suave', { type: 'button', onclick: () => { M.pac = null; ctx.render(); } }, icono('flechaIzq', { tam: 15 }), 'Volver a la bandeja'),
-      ctx.abrirFicha ? h('button.btn.btn--suave', { type: 'button', onclick: () => ctx.abrirFicha(pac) }, icono('usuario', { tam: 15 }), 'Ficha clínica') : null,
-      h('button.btn.btn--primario', { type: 'button', onclick: () => abrirEstudio(ctx, pac, {}) }, icono('mas', { tam: 15 }), 'Cargar estudio')),
+      ctx.abrirFicha ? h('button.btn.btn--suave', { type: 'button', onclick: () => ctx.abrirFicha(pac) }, icono('usuario', { tam: 15 }), 'Ficha clínica') : null),
     h('section.card.seg-cab', h('div', h('h2', fila.n || 'Paciente'), h('small', `${edad ?? '—'} años · DNI ${dniMascara(fila.d3)}`))),
-    union ? aviso('info', h('span', `La VEDA y la VCC caen a ${Math.round(union.meses)} meses una de otra. `, h('button.btn-link', { type: 'button', onclick: async () => { await S.unirControles(pac, union.ids, union.fecha); toast(`VEDA y VCC unidas para el ${fecha(union.fecha)}`, 'ok'); } }, `Hacerlas juntas el ${fecha(union.fecha)}`))) : null,
+    union ? aviso('info', h('span', `La VEDA y la VCC caen a ${Math.round(union.meses)} meses una de otra. `, h('button.btn-link', { type: 'button', onclick: async () => { await S.unirControles(pac, union.ids, union.fecha, s.controles); toast(`VEDA y VCC unidas para el ${fecha(union.fecha)}`, 'ok'); } }, `Hacerlas juntas el ${fecha(union.fecha)}`))) : null,
     tarjeta('Próximos controles', { icono: 'calendario', seccion: 'seguimiento' },
-      vigentes.length ? h('div.seg-controles', ...vigentes.map(([cid, c]) => tarjetaControl(ctx, pac, cid, c))) : h('p.ayuda', estudios.length ? 'Sin controles programados: según los hallazgos, no requiere vigilancia endoscópica.' : 'Todavía no hay estudios cargados para este paciente.')),
-    estudios.length ? tarjeta('Línea de tiempo a 10 años', { icono: 'grafico', seccion: 'seguimiento' }, lineaTiempo(estudios, [...vigentes, ...proyectados])) : null,
+      vigentes.length ? h('div.seg-controles', ...vigentes.map(([cid, c]) => tarjetaControl(ctx, pac, cid, c))) : h('p.ayuda', controles.some(([, c]) => c.estado === 'anulado') ? 'Sin controles programados: el que había fue anulado.' : deLumen.length && !deLumen[0].control ? 'El informe de LUMEN no trae el próximo control: mirá la fecha en LUMEN.' : estudios.length || deLumen.length ? 'Sin controles programados: el informe no indica repetir el estudio.' : 'Todavía no hay estudios. Cuando sumes el informe de LUMEN con su QR, el próximo control aparece acá.')),
+    estudios.length || deLumen.length ? tarjeta('Línea de tiempo a 10 años', { icono: 'grafico', seccion: 'seguimiento' }, lineaTiempo([...estudios, ...deLumen.filter((x) => x.tipo !== 'otro').map((x) => [x.id, x])], [...vigentes, ...proyectados])) : null,
     proyectados.length ? tarjeta('Controles proyectados (si cada control sale normal)', { icono: 'reloj', seccion: 'seguimiento' },
       h('ul.seg-proy', ...proyectados.map(([, c]) => h('li', h('strong.num', fecha(c.fecha)), tipoChip(c.tipo), h('small', `${textoIntervalo(c.intervalo)} después del anterior · ${c.regla.guia}`), c.nota ? h('small.seg-nota', c.nota) : null)))) : null,
     tarjeta('Estudios', { icono: 'endoscopio', seccion: 'seguimiento' },
-      estudios.length ? h('div.seg-lista', ...estudios.map(([eid, e]) => h('div.seg-fila.seg-fila--estatica',
+      estudios.length || deLumen.length ? h('div.seg-lista', ...deLumen.map((x) => h('div.seg-fila.seg-fila--estatica',
+        h('div', h('strong', `${TIPOS_LUMEN[x.tipo]} · ${fecha(x.fecha)}`), h('small', textoControl(x) ? `Próximo control: ${textoControl(x)}` : 'El informe no trae el próximo control')),
+        h('div.chips', chip('Informe en LUMEN', 'ok')))), ...estudios.map(([eid, e]) => h('div.seg-fila.seg-fila--estatica',
         h('div', h('strong', `${C.NOMBRE_ESTUDIO[e.tipo]} · ${fecha(e.fecha)}`), h('small', `${Object.keys(e.hallazgos || {}).length} hallazgo${Object.keys(e.hallazgos || {}).length === 1 ? '' : 's'}${e.histologia?.protocolo ? ` · AP ${e.histologia.protocolo}` : ''}`)),
         h('div.chips', chip(e.estado === 'esperando-ap' ? 'Esperando AP' : e.estado === 'definitivo' ? 'Con AP: definitivo' : 'Sin biopsias', e.estado === 'esperando-ap' ? 'aviso' : 'ok')),
         h('div.botones',
           e.estado !== 'sin-biopsias' ? h('button.btn.btn--primario', { type: 'button', onclick: () => abrirConciliacion(ctx, pac, eid) }, icono('matraz', { tam: 15 }), e.estado === 'esperando-ap' ? 'Cargar anatomía patológica' : 'Ver o corregir AP') : null,
-          h('button.btn.btn--suave', { type: 'button', onclick: () => abrirEstudio(ctx, pac, { id: eid, estudio: e }) }, icono('editar', { tam: 15 }), 'Hallazgos')))))
-        : vacio('endoscopio', 'Sin estudios', 'Cargá el estudio al terminar la endoscopia (o desde el turno realizado en Endoscopia).')),
-    tarjeta('Antecedentes que cambian los intervalos', { icono: 'usuarios', seccion: 'seguimiento' },
+          h('button.btn.btn--suave', { type: 'button', onclick: () => abrirEstudio(ctx, pac, { id: eid, estudio: e }) }, icono('editar', { tam: 15 }), 'Corregir hallazgos')))))
+        : vacio('endoscopio', 'Sin estudios', 'El informe se hace en LUMEN. Cuando el estudio se suma con el QR, aparece acá con su próximo control.')),
+    estudios.length ? tarjeta('Antecedentes que cambian los intervalos', { icono: 'usuarios', seccion: 'seguimiento' },
       h('div.inf-checks', ...C.ANTECEDENTES_SEG.map(([k, t]) => casilla(t, ant[k], (v) => { ant[k] = v; }))),
       h('div.botones', h('button.btn.btn--suave', { type: 'button', onclick: async () => {
         await S.guardarAntecedentes(pac, ant);
@@ -166,7 +170,7 @@ function fichaSeguimiento(ctx, pac) {
           await S.guardarEstudio(pac, { id: eid, estudio: e, antecedentes: ant, nac: fila.nac, seguimientoActual: segDe(ctx, pac), que: 'Antecedentes actualizados: controles recalculados' });
         }
         toast('Antecedentes guardados y controles recalculados', 'ok');
-      } }, icono('ok', { tam: 15 }), 'Guardar y recalcular'))),
+      } }, icono('ok', { tam: 15 }), 'Guardar y recalcular'))) : null,
     historial.length ? tarjeta('Historial', { icono: 'reloj', seccion: 'seguimiento' },
       h('ol.linea-estado', ...historial.map((x) => h('li', h('time', fechaHora(x.cuando)), h('span', x.que, ...(x.despues || []).map((d) => h('small', ` · ${C.NOMBRE_ESTUDIO[d.tipo]}: ${fecha(d.fecha)}${(x.antes || []).find((a) => a.parte === d.parte && a.fecha !== d.fecha) ? ` (antes ${fecha(x.antes.find((a) => a.parte === d.parte).fecha)})` : ''}`))))))) : null);
 }
@@ -183,7 +187,7 @@ function tarjetaControl(ctx, pac, cid, c) {
     c.nota ? h('small.seg-nota', c.nota) : null,
     h('div.botones',
       c.estado !== 'inmediato' ? h('button.btn.btn--suave', { type: 'button', onclick: () => ajustar(pac, cid, c) }, icono('calendario', { tam: 15 }), 'Cambiar fecha') : null,
-      h('button.btn-link.btn-peligro', { type: 'button', onclick: () => anular(pac, cid) }, 'Anular')));
+      h('button.btn-link.btn-peligro', { type: 'button', onclick: () => anular(pac, cid, c) }, 'Anular')));
 }
 
 function ajustar(pac, cid, c) {
@@ -191,24 +195,24 @@ function ajustar(pac, cid, c) {
   const err = h('p.error', { 'aria-live': 'polite' });
   const m = modal({
     titulo: 'Cambiar la fecha del control', ancho: 480,
-    cuerpo: h('div', h('p.ayuda', `Fecha sugerida por el motor: ${fecha(c.fecha)} (${c.regla.guia}).`),
+    cuerpo: h('div', h('p.ayuda', `Fecha sugerida: ${fecha(c.fecha)} (${c.regla.guia}).`),
       entrada('Nueva fecha', d.fecha, (v) => { d.fecha = v; }, { type: 'date' }), entrada('Motivo', '', (v) => { d.motivo = v; }, { maxlength: 300, placeholder: 'Ej.: coordinar con la VCC, pedido del paciente' }), err),
     acciones: [h('button.btn.btn--suave', { type: 'button', onclick: () => m.cerrar() }, 'Cancelar'), h('button.btn.btn--primario', { type: 'button', onclick: async () => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(d.fecha)) { err.textContent = 'Elegí una fecha.'; return; }
       if (!d.motivo.trim()) { err.textContent = 'Escribí el motivo: queda en el historial.'; return; }
-      await S.ajustarControl(pac, cid, d.fecha, d.motivo); m.cerrar(); toast('Fecha cambiada', 'ok');
+      await S.ajustarControl(pac, cid, d.fecha, d.motivo, c); m.cerrar(); toast('Fecha cambiada', 'ok');
     } }, 'Guardar')],
   });
 }
 
-async function anular(pac, cid) {
+async function anular(pac, cid, c) {
   let motivo = '';
   const m = modal({
     titulo: 'Anular el control', ancho: 480,
     cuerpo: h('div', entrada('Motivo', '', (v) => { motivo = v; }, { maxlength: 300, placeholder: 'Ej.: edad y comorbilidades, decisión compartida con el paciente' })),
     acciones: [h('button.btn.btn--suave', { type: 'button', onclick: () => m.cerrar() }, 'Volver'), h('button.btn.btn--peligro', { type: 'button', onclick: async () => {
       if (!motivo.trim()) { toast('Escribí el motivo', 'aviso'); return; }
-      await S.anularControl(pac, cid, motivo); m.cerrar(); toast('Control anulado', 'ok');
+      await S.anularControl(pac, cid, motivo, c); m.cerrar(); toast('Control anulado', 'ok');
     } }, 'Anular control')],
   });
 }
@@ -231,14 +235,6 @@ function lineaTiempo(estudios, controles) {
 }
 
 /* ---------- 2. Carga del estudio con sus hallazgos ---------- */
-
-/** Desde un turno realizado de Endoscopia. */
-export function abrirEstudioDesdeTurno(ctx, x) {
-  const s = segDe(ctx, x.pac);
-  const previo = Object.entries(s.estudios || {}).find(([, e]) => e.turno === x.id);
-  if (previo) return abrirEstudio(ctx, x.pac, { id: previo[0], estudio: previo[1] });
-  return abrirEstudio(ctx, x.pac, { estudio: { tipo: x.t.tipo, fecha: x.t.fecha, turno: x.id } });
-}
 
 const NUEVO_HALLAZGO = (organo) => ({ organo, tipo: C.ORGANOS[organo].parte === 'alta' ? (organo === 'esofago' ? 'barrett' : 'atrofia') : 'polipo', cantidad: 1, tamano: '', tecnica: organo === 'colon' || organo === 'recto' ? 'asa-fria' : 'biopsia', presuntivo: null });
 

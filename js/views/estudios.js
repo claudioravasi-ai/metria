@@ -17,8 +17,6 @@ import { CONFIG } from '../config.js';
 import { backend, estadoEstudio, traerEstudio, marcarDescarga, marcarRetiro, subirEstudio, borrarEstudio } from '../data/servicio.js';
 import { compartirEstudio, anularEnlace } from '../data/compartir.js';
 import { tarjetaEndoscopias } from './lumen.js';
-import { tarjetaLecturas } from './lectura-ia.js';
-import { lecturaTrasSubida } from '../data/lectura-ia.js';
 import { TIPOS, tipoDe, tamanoLegible, generarBosquejo, mostrarEnVisor, descargarBlob, ACEPTADOS, achicarImagen } from '../data/archivos.js';
 
 export const CATEGORIAS = [
@@ -181,7 +179,7 @@ function mostrarEnlace(r, titulo) {
 }
 
 /* ---------- Vista del paciente ---------- */
-export function vistaEstudiosPaciente({ uid, estudios, compartidos = {}, lecturas = {}, permisoIA = false, lumen, llaves, turnos }) {
+export function vistaEstudiosPaciente({ uid, estudios, compartidos = {}, lumen, llaves, turnos }) {
   const lista = Object.entries(estudios || {}).sort((a, b) => (b[1].subidoEn || 0) - (a[1].subidoEn || 0));
   const nuevos = lista.filter(([, m]) => estadoEstudio(m).id === 'nuevo').length;
   return h('div.seccion',
@@ -196,7 +194,6 @@ export function vistaEstudiosPaciente({ uid, estudios, compartidos = {}, lectura
     lista.length
       ? h('div.estudios-grid', ...lista.map(([id, m]) => tarjetaEstudio(id, m, { onAbrir: (i, mm) => abrirEstudio(uid, i, mm, { esPaciente: true }) })))
       : vacio('carpeta', 'Todavía no tenés estudios', 'Cuando tu médico cargue un estudio, aparece acá y te avisamos en Inicio.'),
-    tarjetaLecturas(uid, lecturas, { estudios, permiso: permisoIA }),
     enlacesActivos(uid, compartidos),
     h('p.ayuda.centro', `Si nunca lo abrís, se borra igual a los ${CONFIG.diasRetencionMaxima} días de cargado.`));
 }
@@ -242,15 +239,6 @@ function crearSubida(pacUid) {
   zona.addEventListener('dragleave', () => zona.classList.remove('zona-subida--sobre'));
   zona.addEventListener('drop', (e) => { e.preventDefault(); zona.classList.remove('zona-subida--sobre'); elegir(e.dataTransfer.files); });
   zona.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
-  /* 29-11-2026 · Lectura con IA: cuando termina de subir el lote (cola vacía), si el PACIENTE lo autorizó antes,
-     se arma sola sin datos personales. El médico no ve nada ni interviene. */
-  const lote = [];
-  let espera = null;
-  const programarLectura = () => {
-    clearTimeout(espera);
-    espera = setTimeout(() => { if (cola.querySelector('.cola-item')) return programarLectura(); lecturaTrasSubida(pacUid, lote.splice(0)); }, 4000);
-  };
-
   function prepararSubida(f) {
     if (f.size > CONFIG.tamanoMaximoMB * 1048576) { toast(`${f.name}: supera ${CONFIG.tamanoMaximoMB} MB`, 'error'); return; }
     const tipo = tipoDe(f.type, f.name);
@@ -280,11 +268,9 @@ function crearSubida(pacUid) {
       btn.disabled = true; quitar.disabled = true;
       try {
         await listo;
-        const nuevoId = await subirEstudio(pacUid, arch, { titulo: titulo.value, categoria: cat.value, fechaEstudio: fch.value, nota: nota.value, bosquejo }, bar.set);
-        lote.push({ id: nuevoId, meta: { mime: arch.type, nombre: arch.name || f.name, categoria: cat.value }, blob: arch });
+        await subirEstudio(pacUid, arch, { titulo: titulo.value, categoria: cat.value, fechaEstudio: fch.value, nota: nota.value, bosquejo }, bar.set);
         toast(`«${titulo.value}» subido. El paciente ya lo ve en su app.`, 'ok');
         fila.remove();
-        programarLectura();
       } catch (e) {
         console.error(e);
         toast(e.message?.includes('MB') ? e.message : 'No se pudo subir el estudio.', 'error');

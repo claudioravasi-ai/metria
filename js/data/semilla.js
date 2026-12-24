@@ -286,10 +286,6 @@ export async function construirSemilla(ahora) {
       hz2: { organo: 'colon', segmento: 'Ascendente', tipo: 'polipo', cantidad: 1, tamano: 6, paris: '0-IIa', tecnica: 'asa-fria', frasco: '2', presuntivo: 'adenoma-bajo' },
     } }, '1966-09-03');
 
-  // Lectura informativa con IA de ejemplo (29-11-2026): escrita a mano, sin IA, para ver el diseño
-  const { lecturaDemo } = await import('./lectura-demo.js');
-  arbol.lecturasIA = { 'demo-pac-1': { demoVieja01: lecturaDemo(fVieja, t - 1268 * MS_DIA) } };
-
   // Lista de espera de ejemplo (con su copia anónima)
   arbol.esperaEndo = { 'demo-pac-3': { tipo: 'vcc', antesDe: null, turno: null, creado: t - 3 * MS_DIA, anon: 'anonDemo0001' } };
   arbol.esperaAnon = { anonDemo0001: { tipo: 'vcc', creado: t - 3 * MS_DIA } };
