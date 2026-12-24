@@ -7,9 +7,9 @@
 
 import { h } from '../core/dom.js';
 import { icono } from '../core/iconos.js';
-import { heroe, tarjeta, chip, aviso, modal, toast, confirmar, fechaHora, plegable, vacio } from '../core/ui.js';
+import { heroe, tarjeta, cargando, chip, aviso, modal, toast, confirmar, fechaHora, plegable, vacio } from '../core/ui.js';
 import { CONFIG } from '../config.js';
-import { backend, exportarMisDatos, solicitar, VERSION_CONSENTIMIENTO } from '../data/servicio.js';
+import { backend, solicitar, VERSION_CONSENTIMIENTO } from '../data/servicio.js';
 import { campo, fuerzaClave } from '../ui/campos.js';
 
 const AAIP = 'La AGENCIA DE ACCESO A LA INFORMACIÓN PÚBLICA, en su carácter de Órgano de Control de la Ley N° 25.326, tiene la atribución de atender las denuncias y reclamos que interpongan quienes resulten afectados en sus derechos por incumplimiento de las normas vigentes en materia de protección de datos personales.';
@@ -79,11 +79,43 @@ const ACCIONES = {
   'turno-endoscopia': 'Pidió un turno de endoscopia', 'entrego-receta': 'Se emitió la receta de tu preparación', 'descargo-receta': 'Abriste la receta de la preparación', 'vio-receta': 'Abrió la receta de tu preparación', 'vio-orden-medica': 'Abrió tu orden médica', 'orden-prequirurgico': 'Se emitieron órdenes del prequirúrgico', 'cambio-tratamiento': 'Cambió el tratamiento sugerido', 'cambio-textos': 'Editó los textos del riesgo o la prioridad de tu estudio', 'informe-endoscopia': 'Cargó el informe de la endoscopia', 'edito-datos': 'Editó los datos personales', 'baja-paciente': 'Dio de baja la cuenta',
 };
 
-export function vistaPrivacidad({ uid, perfil, auditoria, estudios, medicos = {} }) {
+/* 25-12-2026 · El historial viene cerrado: se trae de la base recién al abrirlo, de a 20 y una sola vez. Al salir de Privacidad se olvida. */
+const POR_VEZ = 20, ACC = { abierto: false, filas: [], mas: false, estado: '' };
+export const olvidarAccesos = () => { ACC.abierto = false; ACC.filas = []; ACC.mas = false; ACC.estado = ''; };
+function historialAccesos({ uid, estudios, quien }) {
+  const titulos = Object.fromEntries(Object.entries(estudios || {}).map(([k, m]) => [k, m.titulo]));
+  const cuerpo = h('div.plegable-cuerpo', { 'aria-live': 'polite' });
+  const fila = ([, r]) => h('li', h('span.aud-ico', icono(r.accion === 'descargo' ? 'bajar' : r.accion === 'abrio' ? 'ojo' : r.accion?.startsWith('borr') ? 'basura' : 'info', { tam: 16 })),
+    h('div', h('strong', ACCIONES[r.accion] || r.accion), h('small', `${quien(r.quien)}${r.estudio && titulos[r.estudio] ? ' · ' + titulos[r.estudio] : ''}`)), h('time', fechaHora(r.cuando)));
+  const pintar = () => cuerpo.replaceChildren(...[
+    ACC.filas.length ? h('ul.auditoria', ...ACC.filas.map(fila)) : ACC.estado === 'listo' ? vacio('ojo', 'Sin registros', '') : null,
+    ACC.estado === 'trayendo' ? cargando('Buscando…') : null,
+    ACC.estado === 'error' ? h('p', 'No se pudo traer el historial. Revisá la conexión.') : null,
+    ACC.estado === 'error' || (ACC.estado === 'listo' && ACC.mas) ? h('div.botones', h('button.btn.btn--suave', { type: 'button', onclick: traer }, ACC.estado === 'error' ? 'Probar de nuevo' : 'Ver anteriores')) : null,
+  ].filter(Boolean));
+  async function traer() {
+    if (ACC.estado === 'trayendo') return;
+    ACC.estado = 'trayendo'; pintar();
+    const antes = ACC.filas.map(([k]) => k).sort()[0] || null; // la más vieja que ya se trajo
+    try {
+      const v = Object.entries((await backend().leerUltimos(`auditoria/${uid}`, POR_VEZ + 1, antes)) || {}).sort(([a], [b]) => (a < b ? 1 : -1));
+      if (!ACC.abierto) return; // lo cerró o se fue mientras llegaba
+      ACC.mas = v.length > POR_VEZ; ACC.filas = [...ACC.filas, ...v.slice(0, POR_VEZ)].sort((a, b) => b[1].cuando - a[1].cuando); ACC.estado = 'listo';
+    } catch (e) { console.warn('Historial', e); if (!ACC.abierto) return; ACC.estado = 'error'; }
+    (document.querySelector('.accesos-pac')?.pintar || pintar)();
+  }
+  const el = h('details.plegable.movs.accesos-pac', { open: ACC.abierto, ontoggle: () => {
+    if (el.open === ACC.abierto) return;
+    if (el.open) { ACC.abierto = true; traer(); } else { olvidarAccesos(); pintar(); }
+  } }, h('summary', h('span', 'Historial de accesos', h('small', 'Quién miró o cambió tus datos, y cuándo')), icono('chevronAbajo', { tam: 18 })), cuerpo);
+  el.pintar = pintar; // si la pantalla se redibujó mientras llegaban los datos, se pinta la nueva
+  pintar();
+  return el;
+}
+
+export function vistaPrivacidad({ uid, perfil, estudios, medicos = {} }) {
   const B = backend();
   const quien = (q) => (q === uid ? 'Vos' : q === 'sistema' ? 'Sistema (borrado programado)' : medicos[q] ? `${medicos[q].nombre} ${medicos[q].apellido}` : 'Profesional del consultorio');
-  const reg = Object.values(auditoria || {}).sort((a, b) => b.cuando - a.cuando).slice(0, 60);
-  const titulos = Object.fromEntries(Object.entries(estudios || {}).map(([k, m]) => [k, m.titulo]));
   const pedir = async (tipo, titulo, ayuda) => {
     const ta = h('textarea', { rows: 4, maxlength: 1000, placeholder: ayuda, 'aria-label': titulo });
     const ok = await new Promise((res) => {
@@ -102,20 +134,18 @@ export function vistaPrivacidad({ uid, perfil, auditoria, estudios, medicos = {}
       bloque('reloj', 'Cuándo se borran', `Los estudios, ${CONFIG.horasTrasDescarga} h después de abrirlos o descargarlos (o a los ${CONFIG.diasRetencionMaxima} días).`)),
     tarjeta('Tus derechos (Ley 25.326)', { icono: 'escudo' },
       h('div.derechos',
-        h('button.derecho', { type: 'button', onclick: async () => {
-          const datos = await exportarMisDatos(uid);
-          const blob = new Blob([JSON.stringify(datos, null, 2)], { type: 'application/json' });
-          const a = h('a', { href: URL.createObjectURL(blob), download: `mis-datos-${CONFIG.app.toLowerCase()}.json` });
-          document.body.append(a); a.click(); a.remove();
-          toast('Descargaste una copia de tus datos (sin los archivos de estudios).', 'ok');
-        } }, icono('bajar', { tam: 22 }), h('strong', 'Acceso'), h('small', 'Descargá una copia de tus datos')),
+        h('button.derecho', { type: 'button', onclick: async (ev) => {
+          const b = ev.currentTarget, txt = b.querySelector('small');
+          b.disabled = true; txt.textContent = 'Armando el PDF…';
+          try { await (await import('./copia-datos.js')).descargarCopia(uid, ACCIONES, quien); toast('Se descargó el PDF con tus datos', 'ok'); }
+          catch (e) { console.error(e); toast('No se pudo armar la copia. Revisá la conexión y probá de nuevo.', 'error', 6000); }
+          b.disabled = false; txt.textContent = 'Descargá una copia de tus datos en PDF';
+        } }, icono('bajar', { tam: 22 }), h('strong', 'Acceso'), h('small', 'Descargá una copia de tus datos en PDF')),
         h('button.derecho', { type: 'button', onclick: () => pedir('rectificacion', 'Pedir una corrección', 'Ej.: mi DNI está mal, es 12.345.678') }, icono('editar', { tam: 22 }), h('strong', 'Rectificación'), h('small', 'Corregir un dato que no podés editar')),
         h('button.derecho', { type: 'button', onclick: () => pedir('baja', 'Pedir la baja', 'Contanos si querés borrar toda tu cuenta o algún dato en particular') }, icono('basura', { tam: 22 }), h('strong', 'Supresión'), h('small', 'Pedir la baja de tus datos')),
         h('button.derecho', { type: 'button', onclick: () => pedir('revocacion', 'Revocar el consentimiento', 'Indicá qué consentimiento querés revocar') }, icono('x', { tam: 22 }), h('strong', 'Revocación'), h('small', 'Retirar tu consentimiento'))),
       h('p.ayuda', `Consentimiento aceptado el ${fechaHora(perfil.consentimiento?.fecha)} (versión ${perfil.consentimiento?.version || VERSION_CONSENTIMIENTO}).`)),
-    tarjeta('Historial de accesos', { icono: 'ojo', extra: chip(`${reg.length} registros`, 'neutro') },
-      reg.length ? h('ul.auditoria', ...reg.map((r) => h('li', h('span.aud-ico', icono(r.accion === 'descargo' ? 'bajar' : r.accion === 'abrio' ? 'ojo' : r.accion?.startsWith('borr') ? 'basura' : 'info', { tam: 16 })),
-        h('div', h('strong', ACCIONES[r.accion] || r.accion), h('small', `${quien(r.quien)}${r.estudio && titulos[r.estudio] ? ' · ' + titulos[r.estudio] : ''}`)), h('time', fechaHora(r.cuando))))) : vacio('ojo', 'Sin registros', '')),
+    historialAccesos({ uid, estudios, quien }),
     tarjeta('Cómo entrás', { icono: 'candado' },
       h('p', 'Tu cuenta no tiene contraseña que recordar ni que se pueda perder: cada vez que entrás te mandamos un código de 6 números a ', h('strong', perfil.email || 'tu correo'), '.'),
       h('ul.lista.lista--chica',

@@ -126,7 +126,7 @@ export function appMedico(perfil, { onSalir }) {
   function abrirFicha(uid) {
     if (S.ficha?.uid !== uid) historial('abrio-ficha', { pac: uid });
     cerrarFicha();
-    S.ficha = { uid, pac: null, estudios: {}, auditoria: {}, verif: null, notas: {} };
+    S.ficha = { uid, pac: null, estudios: {}, auditoria: null, verif: null, notas: {} };
     try { sessionStorage.setItem('metria-ficha', uid); } catch { /* */ }
     const F = S.ficha;
     bajasFicha.push(B.escuchar(`pacientes/${uid}`, (v) => {
@@ -138,7 +138,6 @@ export function appMedico(perfil, { onSalir }) {
     bajasFicha.push(B.escuchar(`estudiosLumen/${uid}`, (v) => { F.lumen = v || {}; if (['estudios', 'tratamiento', 'resumen'].includes(ruta().tab)) programar(); }));
     bajasFicha.push(B.escuchar(`tratamientoMedico/${uid}`, (v) => { F.ttoMedico = v || {}; if (ruta().tab === 'tratamiento') programar(); }));
     bajasFicha.push(B.escuchar(`turnosEndo/${uid}`, (v) => { F.turnos = v || {}; if (ruta().tab === 'estudios') programar(); }));
-    bajasFicha.push(B.escuchar(`auditoria/${uid}`, (v) => { F.auditoria = v || {}; if (ruta().tab === 'accesos') programar(); }));
     bajasFicha.push(B.escuchar(`verificados/${uid}`, (v) => { F.verif = v; if (ruta().tab !== 'datos') programar(); }));
     bajasFicha.push(B.escuchar(`evaluaciones/${uid}`, (v) => { F.notas = v || {}; if (ruta().tab === 'notas') programar(); }));
     location.hash = 'ficha/resumen';
@@ -463,6 +462,9 @@ export function appMedico(perfil, { onSalir }) {
   }
 
   function vistaAccesos(F) {
+    // Se trae recién al entrar en «Accesos», no con cada ficha que se abre
+    if (!F.oyeAccesos) { F.oyeAccesos = true; bajasFicha.push(B.escuchar(`auditoria/${F.uid}`, (v) => { F.auditoria = v || {}; if (ruta().tab === 'accesos') programar(); })); }
+    if (!F.auditoria) return h('div.seccion', heroe('privacidad', 'Registro de accesos', 'Quién abrió, descargó, subió o borró, y cuándo. El paciente ve este mismo registro.'), cargando('Buscando…'));
     const reg = Object.values(F.auditoria || {}).sort((a, b) => b.cuando - a.cuando);
     const ACC = { 'cambio-tratamiento': 'Cambió el tratamiento sugerido', 'cambio-textos': 'Editó los textos del riesgo o la prioridad', 'alta-cuenta': 'Creó la cuenta', subio: 'Subió un estudio', abrio: 'Abrió un estudio', 'entrego-receta': 'Entregó una receta', 'descargo-receta': 'Descargó la receta', 'vio-receta': 'Abrió la receta', 'vio-orden-medica': 'Abrió la orden médica', descargo: 'Descargó un estudio', borro: 'Borró un estudio', 'borrado-automatico': 'Borrado automático', plan: 'Plan indicado', 'verifico-identidad': 'Verificó identidad', 'quito-verificacion': 'Quitó verificación', 'turno-endoscopia': 'Turno de endoscopia', 'orden-prequirurgico': 'Órdenes del prequirúrgico', 'informe-endoscopia': 'Informe de endoscopia', 'edito-datos': 'Editó datos personales' };
     const tit = (id) => F.estudios[id]?.titulo || (id ? 'estudio ya borrado' : '');

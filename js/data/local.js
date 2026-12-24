@@ -365,6 +365,12 @@ export function escucharUltimos(ruta, n, cb) {
   return escuchar(ruta, (v) => cb(v ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).slice(-n)) : v));
 }
 
+/** Igual que en Firebase: una sola vez, las últimas `n` claves (o las anteriores a `antes`). */
+export async function leerUltimos(ruta, n, antes = null) {
+  const v = await leer(ruta);
+  return v ? Object.fromEntries(Object.entries(v).filter(([k]) => !antes || k < antes).sort(([a], [b]) => (a < b ? -1 : 1)).slice(-n)) : null;
+}
+
 /** Igual que en Firebase: solo las claves desde `desde` (fechas futuras). */
 export function escucharDesde(ruta, desde, cb) {
   return escuchar(ruta, (v) => cb(v ? Object.fromEntries(Object.entries(v).filter(([k]) => k >= String(desde))) : v));

@@ -222,4 +222,4 @@ function validar(p, w) {
   return e;
 }
 
-export { chip, aviso, backend, PAT, SINT, FAM };
+export { chip, aviso, backend, PAT, SINT, FAM, LABS };

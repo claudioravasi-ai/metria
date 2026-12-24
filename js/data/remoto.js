@@ -54,6 +54,11 @@ export function escucharUltimos(ruta, n, cb) {
   return D.onValue(q, (s) => cb(s.val()), (e) => { console.warn('Sin permiso para', ruta.split('/')[0], e.code); cb(null); });
 }
 
+/** Trae una sola vez las últimas `n` claves, o las `n` anteriores a la clave `antes`. */
+export async function leerUltimos(ruta, n, antes = null) {
+  return (await D.get(D.query(r(ruta), D.orderByKey(), ...(antes ? [D.endBefore(antes)] : []), D.limitToLast(n)))).val();
+}
+
 /** Escucha solo las claves desde `desde` en adelante (p. ej. fechas futuras): baja menos datos. */
 export function escucharDesde(ruta, desde, cb) {
   const q = D.query(r(ruta), D.orderByKey(), D.startAt(String(desde)));

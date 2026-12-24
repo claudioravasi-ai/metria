@@ -19,7 +19,7 @@ import { fichaDatos } from './datos-form.js';
 import { completitud } from '../engine/riesgo.js';
 import { vistaEstudiosPaciente } from './estudios.js';
 import { vistaTratamientoPaciente, vistaTratamientoSugerido } from './tratamiento.js';
-import { vistaPrivacidad } from './legal.js';
+import { olvidarAccesos, vistaPrivacidad } from './legal.js';
 import { vistaManual } from './manual.js';
 import { vistaPlan } from './plan.js';
 import { TIPOS_LUMEN, cuantasEndoscopias, endoscopias, ponerAlDia, tratamientosDe } from '../data/lumen.js';
@@ -41,7 +41,7 @@ const PRINCIPALES = ['inicio', 'endoscopia', 'estudios', 'datos'];
 export function appPaciente(perfil, { onSalir, onBorrado }) {
   const B = backend();
   const uid = perfil.uid;
-  const S = { perfil: perfil.datos, pac: {}, estudios: {}, auditoria: {}, verificado: null, listo: { pac: false, est: false }, turnos: {}, endoConfig: null, agenda: {}, ocupacion: {}, espera: null, esperaAnon: {}, seg: null };
+  const S = { perfil: perfil.datos, pac: {}, estudios: {}, verificado: null, listo: { pac: false, est: false }, turnos: {}, endoConfig: null, agenda: {}, ocupacion: {}, espera: null, esperaAnon: {}, seg: null };
   let form = null, pendiente = false, programado = false, inicioVisto = false;
   const bajas = [];
 
@@ -98,7 +98,6 @@ export function appPaciente(perfil, { onSalir, onBorrado }) {
   bajas.push(B.escucharDesde('agendaEndo', hoyISO(B.ahora()), (v) => { S.agenda = v || {}; if (seccion() === 'endoscopia') programar(); }));
   bajas.push(B.escucharDesde('ocupacionEndo', hoyISO(B.ahora()), (v) => { S.ocupacion = v || {}; if (seccion() === 'endoscopia') programar(); }));
   bajas.push(B.escuchar(`compartidosPac/${uid}`, (v) => { S.compartidos = v || {}; if (seccion() === 'estudios') programar(); }));
-  bajas.push(B.escuchar(`auditoria/${uid}`, (v) => { S.auditoria = v || {}; if (seccion() === 'privacidad') programar(); }));
   window.addEventListener('hashchange', render);
   purgarVencidos(perfil).then((n) => n && console.info(`Se borraron ${n} estudios vencidos`));
   // El contador de vencimiento de los estudios se refresca cada minuto
@@ -119,6 +118,7 @@ export function appPaciente(perfil, { onSalir, onBorrado }) {
   function render() {
     if (!S.listo.pac || detenido) return;
     const id = seccion();
+    if (id !== 'privacidad') olvidarAccesos();
     if (id === 'endoscopia' && document.getElementById('contenido')?.dataset.sec !== 'endoscopia') alEntrarEndo();
     const ev = evaluarPaciente(S.perfil, S.pac.clinica || {}, new Date(B.ahora()), { planActivo: S.pac.plan?.estado === 'activo' });
     const irDatos = () => ir('datos');
@@ -137,7 +137,7 @@ export function appPaciente(perfil, { onSalir, onBorrado }) {
       case 'estudios': contenido = vistaEstudiosPaciente({ uid, estudios: S.estudios, compartidos: S.compartidos, lumen: S.lumen, llaves: S.lumenLlaves, turnos: S.turnos }); break;
       case 'endoscopia': contenido = vistaEndoPaciente({ uid, perfil: S.perfil, pac: S.pac, turnos: S.turnos, recetas: S.recetas, config: S.endoConfig, agenda: S.agenda, ocupacion: S.ocupacion, nuevo: esNuevo(), espera: S.espera, esperaAnon: S.esperaAnon, seg: S.seg, render: programar }); break;
       case 'mensajes': contenido = vistaMensajesPaciente({ uid, perfil: S.perfil, estado: S.msj, render: programar }); break;
-      case 'privacidad': contenido = vistaPrivacidad({ uid, perfil: S.perfil, auditoria: S.auditoria, estudios: S.estudios }); break;
+      case 'privacidad': contenido = vistaPrivacidad({ uid, perfil: S.perfil, estudios: S.estudios }); break;
       case 'ayuda': contenido = vistaManual('paciente'); break;
       default: contenido = inicio(ev);
     }

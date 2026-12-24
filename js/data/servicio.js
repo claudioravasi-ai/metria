@@ -424,11 +424,12 @@ export async function solicitar(pacUid, tipo, texto) {
 
 /** Exporta todos los datos del paciente (derecho de acceso, art. 14 Ley 25.326). */
 export async function exportarMisDatos(uid) {
-  const [pac, estudios, auditoria, solicitudes, mensajes, endoscopias, recetas, cambiosTratamiento] = await Promise.all([
+  const [pac, estudios, auditoria, solicitudes, mensajes, endoscopias, recetas, cambiosTratamiento, turnos, seguimiento, verificado] = await Promise.all([
     B.leer(`pacientes/${uid}`), B.leer(`estudios/${uid}`), B.leer(`auditoria/${uid}`), B.leer(`solicitudes/${uid}`), B.leer(`mensajes/${uid}`), B.leer(`estudiosLumen/${uid}`), B.leer(`recetasPrep/${uid}`), B.leer(`tratamientoMedico/${uid}`),
+    B.leer(`turnosEndo/${uid}`), B.leer(`seguimiento/${uid}`), B.leer(`verificados/${uid}`),
   ]);
   const est = Object.fromEntries(Object.entries(estudios || {}).map(([k, m]) => [k, { ...m, bosquejo: undefined }]));
-  return { exportado: new Date().toISOString(), app: CONFIG.app, paciente: pac, estudios: est, auditoria, solicitudes, mensajes, endoscopias, recetas, cambiosTratamiento };
+  return { exportado: new Date().toISOString(), app: CONFIG.app, paciente: pac, estudios: est, auditoria, solicitudes, mensajes, endoscopias, recetas, cambiosTratamiento, turnos, seguimiento, verificado };
 }
 
 /* ---------- Segunda opinión con IA (solo médicos) ----------
