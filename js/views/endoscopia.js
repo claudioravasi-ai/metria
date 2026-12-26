@@ -610,7 +610,7 @@ function pasoPre(ctx, ir, cfg) {
     const estado = h('div.req-estado');
     const caja = h('article.req', { style: { '--c1': r.c1, '--c2': r.c2 } },
       h('header.req-cab', h('span.req-ico', icono(r.icono, { tam: 22 })), h('div', h('strong', r.nombre), h('small', r.detalle))),
-      segmentado([{ valor: 'si', texto: 'Lo tengo', icono: 'ok' }, { valor: 'no', texto: 'No lo tengo', icono: 'x' }], x.tiene === true ? 'si' : x.tiene === false ? 'no' : null, (v) => { x.tiene = v === 'si'; armarDetalle(); alCambiar(); }, { etiqueta: r.nombre }),
+      segmentado([{ valor: 'si', texto: 'Lo tengo', icono: 'ok' }, { valor: 'no', texto: 'No lo tengo', icono: 'x' }], x.tiene === true ? 'si' : x.tiene === false ? 'no' : null, (v) => { x.tiene = v === 'si'; if (r.id === 'anestesia' && x.tiene && x.apto === undefined) x.apto = false; armarDetalle(); alCambiar(); }, { etiqueta: r.nombre }),
       detalle, estado);
     armarDetalle();
     pintar();

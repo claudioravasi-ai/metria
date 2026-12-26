@@ -482,7 +482,7 @@ export function appMedico(perfil, { onSalir }) {
       toast(estado === 'aprobado' ? 'Profesional autorizado: ya puede entrar' : 'Profesional suspendido: ya no puede entrar', 'ok');
     };
     return h('div.seccion', heroe('medicos', 'Profesionales', 'Como coordinador, autorizás a cada profesional: sin tu OK no puede entrar ni ver pacientes.'),
-      aviso('info', h('span', 'Verificá cada matrícula en el ', h('a', { href: 'https://sisa.msal.gov.ar/sisa/#sisa', target: '_blank', rel: 'noopener' }, 'registro oficial (SISA / REFEPS)'), ' antes de autorizar.')),
+      aviso('info', h('span', 'Verificá cada matrícula en el ', h('a', { href: 'https://sisa.msal.gov.ar/sisa/#sisa', class: 'enlace-dedo', target: '_blank', rel: 'noopener' }, 'registro oficial (SISA / REFEPS)'), ' antes de autorizar.')),
       h('div.lista-medicos', ...lista.map(([uid, m]) => {
         const est = uid === perfil.uid ? 'titular' : S.estados[uid] || 'pendiente';
         return h('article.medico-fila',

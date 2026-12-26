@@ -181,7 +181,7 @@ export function evaluarPrequirurgico(pre = {}, ahora = Date.now(), validez = VAL
     const vence = hecho + dias * MS_DIA;
     // 10-11: sin lectura del cardiólogo se le da la orden (ECG con informe); antes quedaba trabado sin botón
     if (r.id === 'ecg' && !x.informe) return { ...r, estado: 'sin-informe', texto: 'Falta la lectura del cardiólogo', dias, vence };
-    if (r.id === 'anestesia' && x.apto === false) return { ...r, estado: 'no-apto', texto: 'El anestesiólogo no dio el apto', dias, vence };
+    if (r.id === 'anestesia' && x.apto === false) return { ...r, estado: 'no-apto', texto: 'Falta el apto del anestesiólogo', dias, vence };
     if (vence < ahora) return { ...r, estado: 'vencido', texto: `Venció: tiene más de ${dias} días`, dias, vence };
     return { ...r, estado: 'ok', texto: `Vigente hasta el ${new Date(vence).toLocaleDateString('es-AR')}`, dias, vence };
   });

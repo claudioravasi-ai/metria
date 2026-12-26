@@ -470,5 +470,5 @@ export function tarjetaControlesPaciente(seg) {
         h('div', h('strong', C.NOMBRE_ESTUDIO[c.tipo]), h('small', c.estado === 'inmediato' ? 'Tu médico te va a indicar los pasos a seguir.' : pasado ? `Te correspondía en ${mesAnio(C.fechaControl(c)).toLowerCase()}: pedí tu turno.` : `${mesAnio(C.fechaControl(c))}${c.estado === 'provisorio' ? ' (fecha provisoria, puede cambiar con la anatomía patológica)' : ''}`)),
         c.estado === 'inmediato' ? chip('Consultá a tu médico', 'peligro') : pasado ? chip('Pendiente', 'aviso') : chip(c.estado === 'turno' ? 'Con turno' : c.estado === 'provisorio' ? 'Provisorio' : 'Confirmado', c.estado === 'provisorio' ? 'aviso' : 'ok'));
     }),
-    h('p.ayuda', 'Te vamos a avisar por correo un mes antes. Es una orientación según las guías; la indicación final es la de tu médico.'));
+    h('p.ayuda', (controles.some((c) => ['provisorio', 'definitivo'].includes(c.estado) && C.fechaControl(c) >= hoy()) ? 'Te vamos a avisar por correo un mes antes. ' : '') + 'Es una orientación según las guías; la indicación final es la de tu médico.'));
 }
