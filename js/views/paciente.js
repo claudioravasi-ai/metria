@@ -4,7 +4,7 @@
    o cambia el plan desde otro equipo, se ve al instante.
    ============================================================ */
 
-import { h, montar } from '../core/dom.js';
+import { h } from '../core/dom.js';
 import { icono } from '../core/iconos.js';
 import { tarjeta, chip, aviso, fmt, fmt0, fecha, duracion, estiloSeccion, SECCIONES, hoyISO, cerrarTodos } from '../core/ui.js';
 import * as G from '../ui/graficos.js';
@@ -13,7 +13,7 @@ import { evaluarPaciente } from '../engine/evaluar.js';
 import * as GL from '../engine/glp1.js';
 import { backend, estadoEstudio, purgarVencidos } from '../data/servicio.js';
 import { CONFIG } from '../config.js';
-import { marco, barraDemo } from './shell.js';
+import { marco, barraDemo, agrupador, pintar } from './shell.js';
 import { seccionMetabolismo, seccionCuerpo, seccionCorazon, seccionLaboratorio } from './secciones.js';
 import { fichaDatos } from './datos-form.js';
 import { completitud } from '../engine/riesgo.js';
@@ -42,7 +42,7 @@ export function appPaciente(perfil, { onSalir, onBorrado }) {
   const B = backend();
   const uid = perfil.uid;
   const S = { perfil: perfil.datos, pac: {}, estudios: {}, verificado: null, listo: { pac: false, est: false }, turnos: {}, endoConfig: null, agenda: {}, ocupacion: {}, espera: null, esperaAnon: {}, seg: null };
-  let form = null, pendiente = false, programado = false, inicioVisto = false;
+  let form = null, pendiente = false, inicioVisto = false;
   const bajas = [];
 
   // «Tratamiento sugerido» aparece cuando LUMEN trae uno, o si un médico ya había cargado un plan de dosis
@@ -50,18 +50,9 @@ export function appPaciente(perfil, { onSalir, onBorrado }) {
   const seccion = () => { const s = location.hash.slice(1); return items().includes(s) ? s : 'inicio'; };
   const ir = (id) => { if (location.hash.slice(1) === id) render(); else location.hash = id; };
 
-  // Si la persona está escribiendo, el cambio que llega de otro equipo espera a que salga del campo
-  let esperandoFoco = false;
-  function programar() {
-    if (programado) return;
-    const act = document.activeElement;
-    if (act?.closest?.('#contenido') && act.matches('input, textarea, select')) {
-      if (!esperandoFoco) { esperandoFoco = true; act.addEventListener('blur', () => { esperandoFoco = false; setTimeout(programar, 120); }, { once: true }); }
-      return;
-    }
-    programado = true;
-    requestAnimationFrame(() => { programado = false; render(); });
-  }
+  // Los datos llegan de a uno: se juntan y se dibuja una vez, sin titilar ni interrumpir a quien está escribiendo
+  const enVivo = agrupador(() => render(), () => !(S.listo.pac && S.listo.est && S.listo.tur));
+  const programar = () => enVivo.pedir();
 
   /** Todavía no tiene nada en la app: lo que cargue se borra si no termina el pedido. Es lo mismo que mira el servidor (RAMAS_QUE_PROTEGEN). */
   const hay = (o) => Object.keys(o || {}).length > 0;
@@ -78,10 +69,10 @@ export function appPaciente(perfil, { onSalir, onBorrado }) {
     S.estudios = v || {}; S.listo.est = true;
     // Lo vencido (p. ej. a la 3.ª descarga) se borra en el acto, sin esperar el reloj de un minuto
     if (Object.values(S.estudios).some((m) => estadoEstudio(m).id === 'vencido')) setTimeout(() => purgarVencidos(perfil), 300);
-    if (seccion() !== 'datos') programar();
+    if (seccion() !== 'datos') programar(); else enVivo.llego();
   }));
   // Turnos de endoscopia: los del paciente, la configuración y las fechas abiertas (sin datos de otros pacientes)
-  bajas.push(B.escuchar(`turnosEndo/${uid}`, (v) => { S.turnos = v || {}; S.listo.tur = true; if (['endoscopia', 'inicio', 'estudios'].includes(seccion())) programar(); }));
+  bajas.push(B.escuchar(`turnosEndo/${uid}`, (v) => { S.turnos = v || {}; S.listo.tur = true; if (['endoscopia', 'inicio', 'estudios'].includes(seccion())) programar(); enVivo.llego(); }));
   bajas.push(B.escuchar(`recetasPrep/${uid}`, (v) => { S.recetas = v || {}; if (['endoscopia', 'inicio'].includes(seccion())) programar(); }));
   bajas.push(B.escuchar(`estudiosLumen/${uid}`, (v) => {
     S.lumen = v || {}; S.seg = conLumen(S.segBase, S.lumen); if (seccion() !== 'datos') programar();
@@ -146,12 +137,12 @@ export function appPaciente(perfil, { onSalir, onBorrado }) {
     const nuevos = Object.values(S.estudios).filter((m) => estadoEstudio(m).id === 'nuevo').length;
     const scroll = window.scrollY;
     const mismo = document.getElementById('contenido')?.dataset.sec === id;
-    montar(document.getElementById('app'), marco({
+    pintar(marco({
       items: items().map((i) => ({ id: i, grupo: CONFIG.complementos && COMPLEMENTOS.includes(i) ? 'Complementos' : ['privacidad', 'ayuda'].includes(i) ? 'Tu cuenta' : null, badge: i === 'mensajes' && S.msj?.paraPaciente ? 1 : i === 'estudios' && nuevos ? nuevos : i === 'endoscopia' && Object.values(S.turnos).filter(turnoActivo).length ? Object.values(S.turnos).filter(turnoActivo).length : null })),
       principales: PRINCIPALES, actual: id, onIr: ir, onSalir: salir,
       usuario: `${S.perfil.nombre} ${S.perfil.apellido}`, rolTexto: 'Paciente',
       extraTop: barraDemo(programar), contenido,
-    }));
+    }), mismo);
     document.getElementById('contenido').dataset.sec = id;
     if (mismo) window.scrollTo(0, scroll); else { window.scrollTo(0, 0); document.getElementById('contenido').focus({ preventScroll: true }); }
   }
@@ -237,6 +228,7 @@ export function appPaciente(perfil, { onSalir, onBorrado }) {
   function detener() {
     if (detenido) return;
     detenido = true;
+    enVivo.soltar();
     cerrarTodos();
     bajas.forEach((f) => f && f());
     clearInterval(reloj);

@@ -15,6 +15,9 @@ import './core/instalar.js'; // escucha el aviso de instalación desde el arranq
 let actual = null, dejarDeVigilar = null, ultimoUid = undefined, actualPac = null;
 
 function splash(texto = 'Cargando…') {
+  // Si ya está a la vista, cambia solo el texto: rehacerla hacía titilar el logo (1.15.3)
+  const puesta = document.querySelector('#app > .splash > .spinner + small');
+  if (puesta) { puesta.textContent = texto; return; }
   montar(document.getElementById('app'), h('div.splash', logo('grande'), h('div.spinner'), h('small', texto)));
 }
 

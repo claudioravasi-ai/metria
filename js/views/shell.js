@@ -3,7 +3,7 @@
    inferior (móvil), con el color de cada sección en el ambiente.
    ============================================================ */
 
-import { h } from '../core/dom.js';
+import { h, montar } from '../core/dom.js';
 import { icono } from '../core/iconos.js';
 import { SECCIONES, estiloSeccion, modal, toast, fechaHora, confirmar } from '../core/ui.js';
 import { CONFIG, MS_DIA } from '../config.js';
@@ -35,8 +35,41 @@ export function ambiente(id) {
 export function logo(variante = 'normal') {
   const v = variante === true ? 'chico' : variante;
   return h(`div.logo.logo--${v}`,
-    h('img.logo-marca', { src: v === 'grande' ? 'icons/logo-512.png' : 'icons/logo-256.png', alt: v === 'normal' ? '' : `${CONFIG.app} App`, width: 256, height: 256, decoding: 'async' }),
+    h('img.logo-marca', { src: v === 'grande' ? 'icons/logo-512.png' : 'icons/logo-256.png', alt: v === 'normal' ? '' : `${CONFIG.app} App`, width: 256, height: 256, decoding: 'sync' }),
     v === 'normal' ? h('div.logo-txt', h('strong', CONFIG.app), h('small', 'Salud digestiva')) : null);
+}
+
+/* ---------- Dibujar sin titilar (1.15.3) ---------- */
+/** Junta los datos que llegan de a uno y dibuja una sola vez.
+ *  Al abrir (la app o una ficha) espera a que estén los datos principales (`falta()` en falso) y 200 ms sin novedades; nunca más de 1,8 s.
+ *  Si al ir a dibujar la persona está escribiendo en un casillero, espera a que salga: no le borra lo que tipea. */
+export function agrupador(dibujar, falta = () => false) {
+  let desde = Date.now(), abriendo = true, reloj = null, esperandoFoco = false, fin = false, dibujado = false;
+  const TOPE = 1800;
+  const escribiendo = () => {
+    const act = document.activeElement;
+    if (!act?.closest?.('#contenido') || !act.matches('input, textarea, select')) return false;
+    if (!esperandoFoco) { esperandoFoco = true; act.addEventListener('blur', () => { esperandoFoco = false; setTimeout(pedir, 120); }, { once: true }); }
+    return true;
+  };
+  const ya = () => { reloj = null; if (fin || escribiendo()) return; dibujado = true; dibujar(); };
+  function pedir() {
+    if (fin || escribiendo()) return;
+    const queda = TOPE - (Date.now() - desde);
+    if (!abriendo || queda <= 0) { abriendo = false; if (!reloj) reloj = setTimeout(ya, 16); return; }
+    clearTimeout(reloj);
+    reloj = setTimeout(ya, falta() ? queda : Math.min(200, queda));
+  }
+  /** Llegó un dato principal que esta sección no muestra: solo cuenta para el primer dibujo. */
+  const llego = () => { if (!dibujado) pedir(); };
+  return { pedir, llego, abrir() { desde = Date.now(); abriendo = true; }, soltar() { fin = true; clearTimeout(reloj); } };
+}
+/** Cambia la pantalla. Si es la misma sección, los datos nuevos entran sin repetir la animación de aparición. */
+export function pintar(nodo, mismaSeccion) {
+  document.documentElement.classList.toggle('sin-entrada', !!mismaSeccion);
+  montar(document.getElementById('app'), nodo);
+  // Los fondos que se mueven siguen donde estaban, en lugar de volver a empezar
+  try { document.getAnimations?.().forEach((a) => { if (a.effect?.getTiming?.().iterations === Infinity) a.startTime = 0; }); } catch { /* solo estética */ }
 }
 
 /** Indicador de conexión en vivo y de la demo. */

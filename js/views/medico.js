@@ -5,7 +5,7 @@
    la habilitación de otros profesionales.
    ============================================================ */
 
-import { h, montar } from '../core/dom.js';
+import { h } from '../core/dom.js';
 import { icono } from '../core/iconos.js';
 import { hoyISO, heroe, tarjeta, chip, aviso, toast, confirmar, modal, fmt, fmt0, fecha, fechaHora, vacio, estiloSeccion, SECCIONES, dniMascara, cargando, cerrarTodos } from '../core/ui.js';
 import { evaluarPaciente } from '../engine/evaluar.js';
@@ -25,7 +25,7 @@ import { prioridadPaciente, NIVELES } from '../engine/prioridad.js';
 import { LUCES, completitud, evaluarRiesgo, resumenRiesgo } from '../engine/riesgo.js';
 import { luz, luzFila, panelRiesgo } from './riesgo.js';
 import { campo, segmentado } from '../ui/campos.js';
-import { marco, barraDemo, ambiente } from './shell.js';
+import { marco, barraDemo, ambiente, agrupador, pintar } from './shell.js';
 import { inclinar } from '../ui/efectos.js';
 import { seccionMetabolismo, seccionCuerpo, seccionCorazon, seccionLaboratorio } from './secciones.js';
 import { fichaDatos } from './datos-form.js';
@@ -51,10 +51,10 @@ const EXTRAS = ['metabolismo', 'cuerpo', 'corazon', 'laboratorio', 'plan'];
 
 export function appMedico(perfil, { onSalir }) {
   const B = backend();
-  const S = { indice: {}, solicitudes: {}, medicos: {}, estados: {}, ficha: null, filtro: 'prioridad', busqueda: '', seguimiento: {}, endo: { config: null, agenda: {}, ocupacion: {}, turnos: {}, esperas: {}, envios: {} } };
+  const S = { listo: {}, indice: {}, solicitudes: {}, medicos: {}, estados: {}, ficha: null, filtro: 'prioridad', busqueda: '', seguimiento: {}, endo: { config: null, agenda: {}, ocupacion: {}, turnos: {}, esperas: {}, envios: {} } };
   const bajas = [];
   let bajasFicha = [];
-  let form = null, programado = false;
+  let form = null;
 
   /** Pedidos de turno que esperan que el médico los confirme (de hoy en adelante). */
   const esPedido = (t) => t.estado === 'pedido' && t.fecha >= hoyISO(B.ahora());
@@ -73,21 +73,12 @@ export function appMedico(perfil, { onSalir }) {
     return { sec: ['panel', 'pacientes', 'endoscopia', 'seguimiento', 'mensajes', 'medicos', 'historial', 'privacidad', 'ayuda'].includes(a) ? a : 'panel' };
   };
   const ir = (id) => { if (id !== 'pacientes') cerrarFicha(); if (location.hash.slice(1) === id) render(); else location.hash = id; };
-  // Si la persona está escribiendo, el cambio que llega de otro equipo espera a que salga del campo
-  let esperandoFoco = false;
-  function programar() {
-    if (programado) return;
-    const act = document.activeElement;
-    if (act?.closest?.('#contenido') && act.matches('input, textarea, select')) {
-      if (!esperandoFoco) { esperandoFoco = true; act.addEventListener('blur', () => { esperandoFoco = false; setTimeout(programar, 120); }, { once: true }); }
-      return;
-    }
-    programado = true;
-    requestAnimationFrame(() => { programado = false; render(); });
-  }
+  // Los datos llegan de a uno: se juntan y se dibuja una vez, sin titilar ni interrumpir a quien está escribiendo
+  const enVivo = agrupador(() => render(), () => !(S.listo.indice && S.listo.turnos && S.listo.seg) || !!(S.ficha && !(S.ficha.pac && S.ficha.listoEst)));
+  const programar = () => enVivo.pedir();
 
   bajas.push(B.escuchar('mensajesEstado', (v) => { S.msj = v || {}; programar(); }));
-  bajas.push(B.escuchar('indice', (v) => { S.indice = v || {}; if (!S.ficha) programar(); }));
+  bajas.push(B.escuchar('indice', (v) => { S.indice = v || {}; S.listo.indice = true; if (!S.ficha) programar(); }));
   // Endoscopia: configuración, agenda, cupos y todos los turnos (en vivo)
   const endoVivo = () => { if (['endoscopia', 'panel'].includes(ruta().sec) || (ruta().sec === 'pacientes' && (!S.ficha || ruta().tab === 'recetas'))) programar(); };
   bajas.push(B.escuchar('endoConfig', (v) => { S.endo.config = v; endoVivo(); }));
@@ -96,11 +87,11 @@ export function appMedico(perfil, { onSalir }) {
   bajas.push(B.escuchar('textosMedico', (v) => { S.textos = v || {}; S.endo.textos = S.textos; programar(); }));
   bajas.push(B.escuchar('enviosEndo', (v) => { S.endo.envios = v || {}; endoVivo(); }));
   bajas.push(B.escuchar('esperaEndo', (v) => { S.endo.esperas = v || {}; endoVivo(); }));
-  bajas.push(B.escuchar('turnosEndo', (v) => { S.endo.turnos = v || {}; endoVivo(); }));
+  bajas.push(B.escuchar('turnosEndo', (v) => { S.endo.turnos = v || {}; S.listo.turnos = true; endoVivo(); enVivo.llego(); }));
   bajas.push(B.escuchar('recetasPrep', (v) => { S.endo.recetas = v || {}; endoVivo(); }));
   // Seguimiento a 10 años: estudios, hallazgos, histología y controles de todos los pacientes (en vivo)
   const segVivo = () => { S.seguimiento = todosConLumen(S.segBase, S.lumen); if (['seguimiento', 'endoscopia', 'panel'].includes(ruta().sec)) programar(); };
-  bajas.push(B.escuchar('seguimiento', (v) => { S.segBase = v || {}; segVivo(); }));
+  bajas.push(B.escuchar('seguimiento', (v) => { S.segBase = v || {}; S.listo.seg = true; segVivo(); enVivo.llego(); }));
   // Endoscopías informadas en LUMEN: qué estudio, la fecha y el próximo control (nunca el informe)
   bajas.push(B.escuchar('estudiosLumen', (v) => { S.lumen = v || {}; segVivo(); }));
   bajas.push(B.escuchar('solicitudes', (v) => { S.solicitudes = v || {}; if (ruta().sec === 'panel') programar(); }));
@@ -129,12 +120,13 @@ export function appMedico(perfil, { onSalir }) {
     S.ficha = { uid, pac: null, estudios: {}, auditoria: null, verif: null, notas: {} };
     try { sessionStorage.setItem('metria-ficha', uid); } catch { /* */ }
     const F = S.ficha;
+    enVivo.abrir();
     bajasFicha.push(B.escuchar(`pacientes/${uid}`, (v) => {
       F.pac = v || {};
       if (ruta().tab === 'datos' && form?.sucio) { toast('El paciente actualizó su ficha desde otro equipo. Guardá o recargá la pestaña Datos.', 'info', 6000); return; }
       programar();
     }));
-    bajasFicha.push(B.escuchar(`estudios/${uid}`, (v) => { F.estudios = v || {}; if (ruta().tab !== 'datos') programar(); }));
+    bajasFicha.push(B.escuchar(`estudios/${uid}`, (v) => { F.estudios = v || {}; F.listoEst = true; if (ruta().tab !== 'datos') programar(); }));
     bajasFicha.push(B.escuchar(`estudiosLumen/${uid}`, (v) => { F.lumen = v || {}; if (['estudios', 'tratamiento', 'resumen'].includes(ruta().tab)) programar(); }));
     bajasFicha.push(B.escuchar(`tratamientoMedico/${uid}`, (v) => { F.ttoMedico = v || {}; if (ruta().tab === 'tratamiento') programar(); }));
     bajasFicha.push(B.escuchar(`turnosEndo/${uid}`, (v) => { F.turnos = v || {}; if (ruta().tab === 'estudios') programar(); }));
@@ -170,11 +162,11 @@ export function appMedico(perfil, { onSalir }) {
     const clave = `${r.sec}/${r.tab || ''}`;
     const mismo = document.getElementById('contenido')?.dataset.sec === clave;
     const scroll = window.scrollY;
-    montar(document.getElementById('app'), marco({
+    pintar(marco({
       items: items(), principales: ['panel', 'pacientes', 'seguimiento', 'endoscopia'], actual: r.sec, onIr: ir, onSalir: salir,
       usuario: `${perfil.datos.nombre} ${perfil.datos.apellido}`, rolTexto: `${perfil.datos.matricula.tipo} ${perfil.datos.matricula.numero}${perfil.titular ? ' · Coordinador' : ''}`,
       extraTop: barraDemo(programar), contenido,
-    }));
+    }), mismo);
     const c = document.getElementById('contenido');
     c.dataset.sec = clave;
     if (r.tab) {
@@ -508,6 +500,7 @@ export function appMedico(perfil, { onSalir }) {
   function detener() {
     if (detenido) return;
     detenido = true;
+    enVivo.soltar();
     cerrarTodos();
     cerrarFicha();
     bajas.forEach((f) => f && f());
@@ -520,7 +513,7 @@ export function appMedico(perfil, { onSalir }) {
   let previa = null;
   try { previa = sessionStorage.getItem('metria-ficha'); } catch { /* */ }
   if (previa && location.hash.startsWith('#ficha')) { const tab = location.hash.split('/')[1]; abrirFicha(previa); location.hash = `ficha/${tab || 'resumen'}`; }
-  else render();
+  else programar(); // sigue «Abriendo tu espacio…» hasta tener los datos: no se ve el tablero vacío
   return { detener };
 }
 

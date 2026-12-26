@@ -1968,3 +1968,6 @@ article.req { color: var(--text); } .req-estado:empty, .req-detalle:empty { disp
 
 /* 1.15.2: en el celular, un botón largo se parte en dos renglones y no ensancha la página */
 @media (max-width: 560px) { .btn { white-space: normal; max-width: 100%; text-align: center; line-height: 1.25; } .btn > svg { flex: none; } }
+
+/* 1.15.3: cuando llegan datos nuevos a la misma pantalla no se repite la aparición (era lo que hacía titilar) */
+html.sin-entrada :is(.seccion, .bento > *, .kpis > *, .res-grid > *, .ticket, .buzon-demo) { animation: none !important; }
