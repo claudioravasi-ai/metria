@@ -32,7 +32,7 @@ export function vcc(S,fino){
   const mala=S.bd+S.bt+S.bi<6||Math.min(S.bd,S.bt,S.bi)<2,hay=S.ade+S.ser>0,may=Math.max(S.ade?S.tam:0,S.ser?S.serTam:0),frag=hay&&S.rese==='fragmentos';
   const b={preparacion:mala?'inadecuada':'adecuada',incompleta:!S.ciego,adenomas:S.ade,tamanoMax:S.ade?S.tam:0,displasiaAlta:S.ade>0&&S.alto,serrados:S.ser,serradoGrande:S.ser>0&&S.serTam>=10,serradoDisplasia:S.ser>0&&S.serDis,piecemeal:frag&&may>=20,sinResecar:hay&&S.rese==='sin',resecIncompleta:hay&&S.rese==='dudosa',lynch:S.sind==='lynch',poliposis:S.sind==='pol',eii:!fino&&S.eii!=='no',...(S.ccr?{cirugia:null}:{}),familiarCCR:!fino&&S.fam!=='no'};
   let l=evaluarBaja(b,{edad:S.edad});
-  if(frag&&may<20)l.push({riesgo:'bajo',meses:null,texto:'En fragmentos con menos de 20 mm: la guía no adelanta el control. LUMEN avisa y decidís vos.',guia:'ESGE 2020'});
+  if(frag&&may<20)l.push({riesgo:'bajo',meses:null,texto:'En fragmentos con menos de 20 mm: la guía no adelanta el control. Lo define tu médico.',guia:'ESGE 2020'});
   if(!fino)return l;
   if(S.guia==='us'&&hay&&!b.sinResecar&&!b.resecIncompleta&&!b.piecemeal){
     const g='USMSTF 2020',avz=S.ade>0&&(S.tam>=10||S.alto||S.vello),sa=S.ser>0&&(S.serTam>=10||S.serDis),n=Math.max(S.ade,S.ser);let x;
@@ -43,7 +43,7 @@ export function vcc(S,fino){
     l=l.filter(q=>!/^Pólipos de (alto|bajo) riesgo/.test(q.texto));if(S.ade===10)l=l.map(q=>q.texto.startsWith('10 o más adenomas')?{...q,meses:null,serie:null,texto:'10 adenomas: además, consulta genética para descartar poliposis.',guia:'ESGE 2020'}:q);if(S.ade<=10)l.push(x)}
   if(famAlto(S))l.push(it('intermedio',60,'Familiar directo con cáncer antes de los 60, o dos familiares: cada 5 años.','USMSTF 2017',[60,60]));
   else if(S.fam!=='no')l.push(it('bajo',null,'Un familiar directo de 60 años o más: empieza a los 40, pero con el plazo de cualquier persona.','USMSTF 2017'));
-  if(S.eii!=='no'){const[m,r,t]={bajo:[60,'intermedio','riesgo bajo: cada 5 años'],medio:[24,'alto','riesgo intermedio: cada 2 a 3 años. La fecha es la más temprana'],alto:[12,'alto','riesgo alto: todos los años']}[S.eii];l.push(it(r,m,`Colitis ulcerosa o Crohn del colon, ${t}.`,'ECCO 2023',Array(Math.floor(120/m)).fill(m)))}
+  if(S.eii!=='no'){const[m,r,t]={bajo:[60,'intermedio','riesgo bajo: cada 5 años (la guía británica de 2025 prefiere cada 3; lo define tu médico)'],medio:[24,'alto','riesgo intermedio: cada 2 a 3 años. La fecha es la más temprana'],alto:[12,'alto','riesgo alto: todos los años']}[S.eii];l.push(it(r,m,`Colitis ulcerosa o Crohn del colon, ${t}.`,'ECCO 2023',Array(Math.floor(120/m)).fill(m)))}
   return l}
 export function veda(S,fino){
   const ol=Math.max(S.olga,fino?S.olgim:0),ext=kExt(S)||(fino&&S.eggim>=5),a={barrett:S.bm>0,barrettM:S.bm,barrettC:S.bc,barrettDisplasia:S.dis,esofagitis:S.la,ulceraGastrica:S.ulc,olga:ol,atrofia:ext?'extensa':S.kim!=='0'||(fino&&(S.eggim>0||S.mi))?'antro':null,miIncompleta:S.mi,familiarGastrico:S.famG,hpPersistente:S.hp==='per',hp:S.hp!=='no',poliposGastricos:S.adeG?'adenoma':S.polG!=='no'?'hiperplasicos':'no',hiperplasicos:{tamano:S.polG==='grande'?12:5,cantidad:1}};

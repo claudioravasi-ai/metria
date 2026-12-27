@@ -318,8 +318,19 @@ p.ayuda { margin-top: 8px; }
 /* Panel de próximo control: de borde a borde de la pantalla */
 .portada-panel { width: 100vw; margin-inline: calc(50% - 50vw); display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; min-width: 0; }
 .portada-panel .panel-control { min-width: 0; }
-.portada-panel .seccion-titulo, .portada-panel-nota { padding-inline: 16px; }
-.portada-panel-nota { margin: 0 auto; max-width: 760px; text-align: center; font-size: 13.5px; color: var(--text-2); }
+.portada-panel .seccion-titulo { padding-inline: 16px; }
+/* aviso debajo del panel: recuadro con un brillo que pasa y un ícono que late (quieto si la persona desactivó las animaciones) */
+.portada-panel-nota { position: relative; overflow: hidden; justify-self: center; width: min(920px, calc(100% - 32px)); box-sizing: border-box; display: flex; align-items: center; gap: 18px; padding: 18px 17% 18px 24px; border-radius: 22px; background: linear-gradient(100deg, #be123c, #c2410c 83%, #f59e0b 94%, #fcd34d); color: #fff; box-shadow: 0 10px 28px #c2410c47; animation: nota-halo 3.6s ease-in-out infinite; }
+.portada-panel-nota p { position: relative; margin: 0; font-size: 16px; line-height: 1.45; color: #fff; }
+.portada-panel-nota strong { display: block; font-size: 17.5px; color: #fff; }
+.portada-panel-nota::before { content: ''; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 42%, #ffffff24 50%, transparent 58%); transform: translateX(-100%); animation: nota-brillo 5s ease-in-out infinite; }
+.nota-icono { position: relative; flex: none; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: #ffd873; color: #1e2250; font-size: 28px; font-weight: 800; line-height: 1; animation: nota-late 1.8s ease-in-out infinite; }
+[role=dialog] > .portada-panel-nota { margin: 14px auto 24px; }
+@keyframes nota-late { 0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 #ffd87399; } 50% { transform: scale(1.09); box-shadow: 0 0 0 11px #ffd87300; } }
+@keyframes nota-brillo { 0%, 45% { transform: translateX(-100%); } 85%, 100% { transform: translateX(100%); } }
+@keyframes nota-halo { 50% { box-shadow: 0 10px 28px #c2410c47, 0 0 0 5px #f59e0b55; } }
+@media (max-width: 640px) { .portada-panel-nota { align-items: flex-start; gap: 14px; padding: 16px 18px 40px; background: linear-gradient(180deg, #be123c, #c2410c calc(100% - 38px), #f59e0b calc(100% - 12px), #fcd34d); } .nota-icono { width: 42px; height: 42px; font-size: 25px; } }
+@media (prefers-reduced-motion: reduce) { .portada-panel-nota, .portada-panel-nota::before, .nota-icono { animation: none; } }
 .acceso-fondo { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
 .acceso-fondo i { position: absolute; border-radius: 50%; filter: blur(60px); opacity: .5; animation: flotar 18s ease-in-out infinite alternate; }
 .acceso-fondo i:nth-child(1) { width: 420px; height: 420px; background: #f43f5e; left: -120px; top: -100px; opacity: .25; }

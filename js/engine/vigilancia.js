@@ -2,13 +2,13 @@
    Riesgo e intervalo de la próxima endoscopia (vigilancia)
    A partir del informe que carga el endoscopista al terminar el
    estudio y, después, de la anatomía patológica.
-   Guías (revisadas en la web el 16-10-2026):
+   Guías (revisadas en la web el 16-10-2026 y otra vez, una por una, el 27-12-2026):
    - Colon: ESGE «Post-polypectomy colonoscopy surveillance — Update 2020»
      (Hassan y col., Endoscopy 2020;52:687-700). Referencia: USMSTF 2020.
    - Preparación inadecuada: ESGE «Bowel preparation — Update 2019».
    - Barrett: ESGE 2023 (Weusten y col., Endoscopy 2023;55:1124-46).
    - Estómago: MAPS III 2025 (ESGE/EHMSG/ESP, Endoscopy 2025). Pólipos hiperplásicos: AGA 2026, BSG 2019 (Gut 2019;68:1545) y BSG 2010 (Gut 2010;59:1270).
-   - Síndromes hereditarios: ESGE 2019. Colitis: ECCO 2017.
+   - Síndromes hereditarios: ESGE 2019. Colitis: ECCO 2023 (1, 2-3 o 5 años según el riesgo; mismos plazos que ECCO 2017).
    - Después de operar un cáncer de colon o recto: USMSTF 2016 y ESGE/ESDO 2019.
    Mismos plazos que LUMEN 0.3.25 (24-12-2026): si cambia uno, cambiar el otro.
    - Esofagitis y úlcera: guía ACG 2022 de ERGE y práctica ESGE/ACG.
@@ -62,7 +62,7 @@ export function evaluarAlta(a = {}, { edad } = {}) {
       : r('bajo', null, 'Atrofia o metaplasia leve a moderada limitada al antro, sin otros factores de riesgo: no requiere vigilancia endoscópica.', 'MAPS III 2025'));
   }
   if (a.hp) out.push(r('bajo', null, 'Helicobacter pylori: tratar y confirmar la erradicación con test de aire espirado o antígeno en materia fecal (no hace falta otra endoscopia solo para eso).', 'MAPS III 2025 / Maastricht VI'));
-  if (a.poliposGastricos === 'adenoma') out.push(r('alto', 12, 'Adenoma gástrico resecado: control endoscópico al año y luego según hallazgos.', 'ESGE', { serie: [12, 36, 36] }));
+  if (a.poliposGastricos === 'adenoma') out.push(r('alto', 12, 'Adenoma gástrico resecado: control endoscópico al año. Después, todos los años (BSG 2019) o cada 3 a 5 años (ASGE 2015), según tu médico.', 'BSG 2019 · ASGE 2015', { serie: [12, 36, 36] }));
   // Hiperplásicos (cotejado el 27-12-2026): AGA 2026, BSG 2019 y BSG 2010. Un solo control: no hay evidencia para seguir después.
   if (a.poliposGastricos === 'hiperplasicos') {
     const h = a.hiperplasicos || {}, tam = +h.tamano || 0, varios = (+h.cantidad || 1) > 1, G = 'AGA 2026 · BSG 2019', dis = ' Si la biopsia muestra displasia: a los 12 meses si es de bajo grado y a los 6 si es de alto grado.';
@@ -85,7 +85,7 @@ function condicionesColon(b) {
   if (b.poliposis) out.push(r('alto', 12, 'Poliposis: colonoscopia cada 1 a 2 años, según la cantidad de pólipos.', 'ESGE 2019 (síndromes hereditarios)', { serie: Array(10).fill(12) }));
   if (b.lynch) out.push(r('alto', 24, 'Síndrome de Lynch: colonoscopia de alta calidad cada 2 años.', 'ESGE 2019 (síndromes hereditarios)', { serie: Array(5).fill(24) }));
   if (b.hereditarioOtro && !b.lynch && !b.poliposis) out.push(r('alto', 24, 'Síndrome hereditario sin detallar: marcá en los antecedentes si es Lynch o poliposis. Mientras tanto, como máximo a los 2 años; el plazo exacto lo define el protocolo de ese síndrome.', 'Orientativo: definir a mano', { serie: Array(5).fill(24) }));
-  if (b.eii) out.push(r('alto', 60, 'Colitis ulcerosa o Crohn del colon: cada 1 a 5 años según el riesgo (extensión, inflamación, colangitis esclerosante). La fecha es el máximo: ajustala según el caso.', 'ECCO 2017', { serie: [60, 60] }));
+  if (b.eii) out.push(r('alto', 60, 'Colitis ulcerosa o Crohn del colon: cada 1 a 5 años según el riesgo (extensión, inflamación, colangitis esclerosante). La fecha es el máximo: ajustala según el caso.', 'ECCO 2023', { serie: [60, 60] }));
   if (b.cirugia !== undefined) {
     const guia = 'USMSTF 2016, ESGE/ESDO 2019', m = b.cirugia, plan = 'al año, a los 4 y a los 9 años de la cirugía; después cada 5';
     if (m === null) out.push(r('alto', 12, `Operado por cáncer de colon o recto: controles ${plan}. Falta la fecha de la cirugía: cargala en los antecedentes para afinar el plazo.`, guia));

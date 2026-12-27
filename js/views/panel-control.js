@@ -9,13 +9,17 @@ import { crearPanel } from '../panel.js';
 
 let abierto = null;
 
+/* Aviso. La conformidad va arriba del panel, al lado de la fecha (js/panel.js): modelo, a revisar por un abogado matriculado. */
+const nota = () => h('div.portada-panel-nota', { role: 'note' }, h('span.nota-icono', { 'aria-hidden': 'true' }, '!'),
+  h('p', h('strong', 'Es una orientación, no un diagnóstico: decide tu médico en la consulta.'), ' Si tenés síntomas, consultá aunque el resultado diga otra cosa. Lo que marcás en el panel no se guarda.'));
+
 export function abrirPanel() {
   if (abierto) return;
   const antes = document.activeElement;
   // «Atrás» del teléfono cierra el panel y no saca de la pantalla en la que se estaba
   const cerrar = () => { if (history.state?.panel) history.back(); else quitar(); };
   const p = crearPanel({ cerrar });
-  const capa = h('div', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Panel de próximo control', style: { position: 'fixed', inset: '0', zIndex: '80', overflow: 'auto', background: 'var(--fondo, #c3cec3)' } }, p.el);
+  const capa = h('div', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Panel de próximo control', style: { position: 'fixed', inset: '0', zIndex: '80', overflow: 'auto', background: 'var(--fondo, #c3cec3)' } }, p.el, nota());
   const tecla = (e) => { if (e.key === 'Escape') cerrar(); };
   function quitar() {
     if (!abierto) return;
@@ -37,4 +41,4 @@ export const bloquePanel = () => h('section.portada-panel', { 'aria-label': 'Pan
   h('div.seccion-titulo', h('h2', '¿Cuándo te toca la próxima VEDA o colonoscopia?'),
     h('p', 'Primero contestá si tenés síntomas; después, tus antecedentes y lo que mostró el estudio. Según las guías, sin registrarte y sin guardar nada.')),
   crearPanel().el,
-  h('p.portada-panel-nota', 'Es una orientación, no un diagnóstico: decide tu médico en la consulta. Si tenés síntomas, consultá aunque el resultado diga otra cosa.'));
+  nota());
