@@ -32,7 +32,9 @@ export async function cabezal(id) {
   const r = await fetch(`https://firestore.googleapis.com/v1/projects/${CONFIG.lumen.proyecto}/databases/(default)/documents/entregas/${id}?key=${CONFIG.lumen.clave}`, { cache: 'no-store', referrerPolicy: 'no-referrer' });
   if (r.status === 404 || r.status === 403) return null;
   if (!r.ok) throw new Error('red');
-  const f = (await r.json()).fields || {}, est = Object.entries(f.est?.mapValue?.fields || {}).map(([inf, x]) => ({ ...x.mapValue.fields, inf }));
+  const f = (await r.json()).fields || {}, est = Object.entries(f.est?.mapValue?.fields || {}).map(([inf, x]) => ({ ...x.mapValue.fields, inf }))
+    // Si el mismo QR trae dos estudios iguales, el plazo y el tratamiento que valen son los del más nuevo (27-12-2026)
+    .sort((a, b) => (a.f?.stringValue || '').localeCompare(b.f?.stringValue || '') || +(a.c?.integerValue || a.c?.doubleValue || 0) - +(b.c?.integerValue || b.c?.doubleValue || 0));
   const tipos = new Set([...est.map((x) => x.t?.stringValue), ...(f.espera?.arrayValue?.values || []).map((x) => x.stringValue)]);
   const n = (x) => +(x?.integerValue ?? x?.doubleValue ?? NaN), control = {};
   for (const x of est) { const t = { eda: 'veda', vcc: 'vcc' }[x.t?.stringValue], m = Math.round(n(x.m)); if (t && m >= 0 && m <= 240) control[t] = m; }

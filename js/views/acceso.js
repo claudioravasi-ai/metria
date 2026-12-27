@@ -24,8 +24,7 @@ import { logo, alternarTema, barraDemo } from './shell.js';
 import { POLITICA, TERMINOS, verTexto, pieLegal } from './legal.js';
 import { DEMO } from '../data/semilla.js';
 import { botonInstalar } from '../core/instalar.js';
-import { probaloColon } from './colon-probalo.js';
-import { probaloVeda } from './veda-probalo.js';
+import { bloquePanel } from './panel-control.js';
 
 const raiz = () => document.getElementById('app');
 const MSG = {
@@ -193,9 +192,8 @@ export function portada() {
         h('div.hero-sellos', chip('Guías ESGE · USMSTF', 'info', 'endoscopio'), chip('Ley 25.326', 'ok', 'escudo'), chip('Sin contraseñas para pacientes', 'neutro', 'candado'))),
       h('div.hero-der', vitrina()),
       ecg({ clase: 'hero-ecg' })),
+    bloquePanel(),
     h('section.cifras', datoContado(4, '', 'pasos para tu turno'), datoContado(10, ' años', 'de calendario de controles'), datoContado(3, '', 'requisitos del prequirúrgico'), datoContado(72, ' h', 'y tus estudios se borran')),
-    probaloColon(),
-    probaloVeda(),
     CONFIG.complementos ? probalo() : null,
     h('section.funciones-sec',
       h('div.seccion-titulo', { 'data-revelar': '' }, h('span.portada-etiqueta', icono('estrella', { tam: 14 }), 'Todo en un lugar'), h('h2', 'Tu salud digestiva primero')),

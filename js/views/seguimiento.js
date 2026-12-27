@@ -7,6 +7,7 @@
    Paciente: su próximo control, en palabras simples.
    ============================================================ */
 
+import { abrirPanel } from './panel-control.js';
 import { h } from '../core/dom.js';
 import { icono } from '../core/iconos.js';
 import { heroe, tarjeta, chip, aviso, toast, modal, confirmar, fecha, fechaHora, vacio, hoyISO, dniMascara } from '../core/ui.js';
@@ -52,7 +53,8 @@ export function vistaSeguimientoMedico(ctx) {
   const tabs = [['buscar', 'DNI y bandeja', 'buscar'], ['calendario', 'Calendario 10 años', 'calendario']];
   return h('div.seccion.seg',
     heroe('seguimiento', 'Seguimiento endoscópico', 'Próximos controles de VEDA y VCC según el informe de cada estudio'),
-    M.pac ? null : h('div.filtros', ...tabs.map(([k, t, ic]) => h('button.filtro', { type: 'button', 'aria-pressed': M.tab === k, onclick: () => { M.tab = k; ctx.render(); } }, icono(ic, { tam: 15 }), ` ${t}`))),
+    M.pac ? null : h('div.filtros', { style: { flexWrap: 'wrap' } }, ...tabs.map(([k, t, ic]) => h('button.filtro', { type: 'button', 'aria-pressed': M.tab === k, onclick: () => { M.tab = k; ctx.render(); } }, icono(ic, { tam: 15 }), ` ${t}`)),
+      h('button.filtro', { type: 'button', onclick: abrirPanel }, icono('grafico', { tam: 15 }), ' Panel de próximo control')),
     M.pac ? fichaSeguimiento(ctx, M.pac) : M.tab === 'calendario' ? vistaCalendario(ctx) : vistaBuscar(ctx));
 }
 
