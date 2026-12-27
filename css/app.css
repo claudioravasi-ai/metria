@@ -1021,7 +1021,8 @@ input.rango-num { width: 76px; min-height: 40px; padding: 4px 8px; text-align: r
 .logo-boton { background: none; border: 0; padding: 0; cursor: pointer; color: inherit; text-align: left; }
 .hero-portada { position: relative; display: grid; grid-template-columns: 1.05fr 1fr; gap: clamp(28px, 4vw, 64px); align-items: center; padding: clamp(10px, 4vh, 40px) 0 70px; }
 .hero-izq h1 { font-size: clamp(38px, 6vw, 74px); font-weight: 800; letter-spacing: -.04em; line-height: 1.02; margin: 18px 0 16px; }
-.rotador { display: inline-block; background-size: 220% 100%; animation: grad-mover 6s linear infinite; transition: opacity .3s, transform .3s; }
+/* el degradado se pinta solo dentro de la caja: sin este aire abajo se cortaban la «y», la «p» y la «g» (27-12-2026) */
+.rotador { display: inline-block; padding: .12em .06em .26em; margin: -.12em -.06em -.26em; background-size: 220% 100%; animation: grad-mover 6s linear infinite; transition: opacity .3s, transform .3s; }
 .rotador--sale { opacity: 0; transform: translateY(14px); }
 @keyframes grad-mover { to { background-position: 220% 0; } }
 .grad { background-image: linear-gradient(90deg, #f43f5e, #8b5cf6, #06b6d4, #f43f5e); }
@@ -1971,3 +1972,19 @@ article.req { color: var(--text); } .req-estado:empty, .req-detalle:empty { disp
 
 /* 1.15.3: cuando llegan datos nuevos a la misma pantalla no se repite la aparición (era lo que hacía titilar) */
 html.sin-entrada :is(.seccion, .bento > *, .kpis > *, .res-grid > *, .ticket, .buzon-demo) { animation: none !important; }
+/* Informe sin plazo de control: el médico pone la fecha o dice si el control anterior sigue (27-12-2026) */
+.sin-plazo { display: grid; gap: 10px; margin-top: 10px; }
+.sin-plazo-item { display: grid; gap: 10px; justify-items: start; }
+.sin-plazo-item > .aviso { width: 100%; } .sin-plazo-item .aviso p { margin: 0 0 10px; }
+/* Resultado de la biopsia (27-12-2026) */
+.ap-carga { display: grid; gap: 14px; text-align: left; } .ap-carga > p { margin: 0; }
+.ap-carga label.apagado { opacity: .5; pointer-events: none; }
+.ap-hojas { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 12px; } .ap-hojas:empty { display: none; }
+.ap-hojas figure { margin: 0; display: grid; gap: 4px; justify-items: center; font-size: 13px; }
+.ap-hojas img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; object-position: top; border-radius: 10px; border: 1px solid rgba(100,116,139,.35); background: #fff; cursor: zoom-in; }
+.ap-hojas .btn-link { min-height: 44px; }
+.ap-ver { display: grid; gap: 14px; } .ap-grande { width: 100%; height: auto; display: block; border-radius: 10px; background: #fff; border: 1px solid rgba(100,116,139,.35); }
+.ap-acciones { display: grid; gap: 10px; justify-items: start; } .ap-acciones p { margin: 0 0 6px; } .ap-acciones .btn-link { min-height: 44px; }
+.ap-lista { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.ap-lista li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 12px; background: rgba(100,116,139,.1); }
+.ap-lista li > div { min-width: 0; overflow-wrap: anywhere; } .ap-lista small { display: block; } .ap-lista .btn { flex: none; }

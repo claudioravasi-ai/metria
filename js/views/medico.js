@@ -5,6 +5,8 @@
    la habilitación de otros profesionales.
    ============================================================ */
 
+import { tarjetaSubidos, ventanaSubidos } from './patologia.js';
+import { subidos } from '../data/patologia.js';
 import { h } from '../core/dom.js';
 import { icono } from '../core/iconos.js';
 import { hoyISO, heroe, tarjeta, chip, aviso, toast, confirmar, modal, fmt, fmt0, fecha, fechaHora, vacio, estiloSeccion, SECCIONES, dniMascara, cargando, cerrarTodos } from '../core/ui.js';
@@ -60,7 +62,7 @@ export function appMedico(perfil, { onSalir }) {
   const esPedido = (t) => t.estado === 'pedido' && t.fecha >= hoyISO(B.ahora());
   const turnosDesdeHoy = () => Object.values(S.endo.turnos).flatMap((l) => Object.values(l || {})).filter((t) => t.fecha >= hoyISO(B.ahora())).sort((a, b) => `${a.fecha}${a.hora}`.localeCompare(`${b.fecha}${b.hora}`));
   const items = () => [
-    { id: 'panel' }, { id: 'pacientes', badge: null },
+    { id: 'panel', badge: subidos(S.bio).length || null }, { id: 'pacientes', badge: null },
     { id: 'endoscopia', badge: (Object.values(S.endo.turnos).flatMap((l) => Object.values(l || {})).filter((t) => t.estado === 'suspendido' || esPedido(t)).length + DE.pendientesUnicos(S.endo.envios, S.endo.turnos).filter(({ e }) => S.endo.turnos?.[e.pac]?.[e.turno]?.estado !== 'pedido').length) || null },
     { id: 'seguimiento', badge: (() => { const b = bandejaSeg(S.seguimiento, hoyISO(B.ahora())); return b.ap.filter((x) => x.vencido).length + b.vencidos.length + b.inmediatos.length || null; })() },
     { id: 'mensajes', badge: sinResponder(S.msj) || null },
@@ -90,10 +92,12 @@ export function appMedico(perfil, { onSalir }) {
   bajas.push(B.escuchar('turnosEndo', (v) => { S.endo.turnos = v || {}; S.listo.turnos = true; endoVivo(); enVivo.llego(); }));
   bajas.push(B.escuchar('recetasPrep', (v) => { S.endo.recetas = v || {}; endoVivo(); }));
   // Seguimiento a 10 años: estudios, hallazgos, histología y controles de todos los pacientes (en vivo)
-  const segVivo = () => { S.seguimiento = todosConLumen(S.segBase, S.lumen); if (['seguimiento', 'endoscopia', 'panel'].includes(ruta().sec)) programar(); };
+  const segVivo = () => { S.seguimiento = todosConLumen(S.segBase, S.lumen); if (['seguimiento', 'endoscopia', 'panel'].includes(ruta().sec) || (S.ficha && ruta().tab === 'estudios')) programar(); };
   bajas.push(B.escuchar('seguimiento', (v) => { S.segBase = v || {}; S.listo.seg = true; segVivo(); enVivo.llego(); }));
   // Endoscopías informadas en LUMEN: qué estudio, la fecha y el próximo control (nunca el informe)
   bajas.push(B.escuchar('estudiosLumen', (v) => { S.lumen = v || {}; segVivo(); }));
+  // Resultados de biopsia que mandaron los pacientes: ventana al entrar y cuando llega uno (27-12-2026)
+  bajas.push(B.escuchar('biopsias', (v) => { S.bio = v || {}; programar(); }));
   bajas.push(B.escuchar('solicitudes', (v) => { S.solicitudes = v || {}; if (ruta().sec === 'panel') programar(); }));
   if (perfil.titular) {
     bajas.push(B.escuchar('medicos', (v) => { S.medicos = v || {}; programar(); }));
@@ -179,6 +183,7 @@ export function appMedico(perfil, { onSalir }) {
       pes?.dispatchEvent(new Event('scroll')); // muestra u oculta las flechas ya montadas
     }
     if (mismo) window.scrollTo(0, scroll); else window.scrollTo(0, 0);
+    if (!form?.sucio) ventanaSubidos(S.bio);
   }
 
   /* ---------- Prioridad endoscópica (criterios publicados; ver engine/prioridad.js) ---------- */
@@ -222,6 +227,7 @@ export function appMedico(perfil, { onSalir }) {
           h('div', h('strong', esperan.length === 1 ? 'Un profesional espera tu autorización' : `${esperan.length} profesionales esperan tu autorización`),
             h('p', esperan.map((m) => `${m.nombre} ${m.apellido} (${m.matricula.tipo} ${m.matricula.numero})`).join(' · '))),
           h('button.btn.btn--primario', { type: 'button', onclick: () => ir('medicos') }, 'Revisar'))) : null,
+      tarjetaSubidos(S.bio),
       sinResponder(S.msj) ? aviso('info', h('span', h('strong', `${sinResponder(S.msj)} ${sinResponder(S.msj) === 1 ? 'mensaje administrativo' : 'conversaciones administrativas'} sin responder. `), h('button.btn-link', { type: 'button', onclick: () => ir('mensajes') }, 'Ver mensajes'))) : null,
       pedidos.length ? h('section.card.card--alerta-pro', { style: estiloSeccion('endoscopia') },
         h('div.alerta-pro', h('span.alerta-pro-ico.latido', icono('ticket', { tam: 24 })),
@@ -344,7 +350,7 @@ export function appMedico(perfil, { onSalir }) {
       case 'laboratorio': cuerpo = seccionLaboratorio(ev, { rol: 'medico', irDatos }); break;
       case 'tratamiento': cuerpo = vistaTratamientoSugerido({ lumen: F.lumen, cambios: F.ttoMedico, plan: F.pac.plan, medico: perfil, pacUid: F.uid, verPlan: () => panelTratamientoMedico({ plan: F.pac.plan, tolerancia: F.pac.tolerancia, pacUid: F.uid, medico: perfil }) }); break;
       case 'plan': cuerpo = vistaPlan(ev, { rol: 'medico', pacUid: F.uid, medico: perfil }); break;
-      case 'estudios': cuerpo = panelEstudiosMedico({ pacUid: F.uid, paciente: nombre, estudios: F.estudios, verificado: !!F.verif, lumen: F.lumen, turnos: F.turnos }); break;
+      case 'estudios': cuerpo = panelEstudiosMedico({ pacUid: F.uid, paciente: nombre, estudios: F.estudios, verificado: !!F.verif, lumen: F.lumen, turnos: F.turnos, seg: S.seguimiento?.[F.uid] }); break;
       case 'recetas': cuerpo = libroPaciente(conAvisos({ perfil, indice: S.indice, ...S.endo, render }), F.uid); break;
       case 'notas': cuerpo = vistaNotas(F); break;
       case 'accesos': cuerpo = vistaAccesos(F); break;

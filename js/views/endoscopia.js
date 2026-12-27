@@ -24,7 +24,8 @@ import { logo } from './shell.js';
 import * as V from '../engine/vigilancia.js';
 import { tarjetaControlesPaciente } from './seguimiento.js';
 import { sumar } from './lumen.js';
-import { informeDe, textoControl } from '../data/lumen.js';
+import { decidirPlazo } from './sin-plazo.js';
+import { informeDe, textoControl, SIN_PLAZO } from '../data/lumen.js';
 import { ordenLiviana, mostrarEnVisor, tamanoLegible } from '../data/archivos.js';
 import { cajaPrep, definirPrep, dejarReceta, misRecetas, recetaDelTurno, recetasPendientes, seccionesReceta, seccionOrden, tabRecetas, tarjetaReceta } from './recetas.js';
 import { recetaDe, tieneColon } from '../engine/recetas.js';
@@ -1491,7 +1492,8 @@ function tarjetaTurno(x, ctx, { conFecha = false, abierta = false } = {}) {
       graves.length ? h('div.tt-alerta', { role: 'note' }, icono('alerta', { tam: 20 }), h('ul', ...graves.map((a) => h('li', a)))) : null,
       lineaMotivos(t), notas.length ? h('p.tt-nota', h('strong', 'Tené en cuenta: '), notas.join(' · ')) : null,
       controles(paso.btn?.textContent),
-      informe ? h('p.tt-informe', icono('okCirculo', { tam: 18 }), h('span', h('strong', 'Informado en LUMEN. '), textoControl(informe) ? `Próximo control: ${textoControl(informe)}.` : 'El informe no trae el próximo control.')) : null,
+      informe ? h('p.tt-informe', icono('okCirculo', { tam: 18 }), h('span', h('strong', 'Informado en LUMEN. '), textoControl(informe) ? `Próximo control: ${textoControl(informe)}.` : SIN_PLAZO.medico)) : null,
+      informe ? decidirPlazo(x.pac, informe.id, ctx.seguimiento?.[x.pac], ctx.lumen?.[x.pac]) : null,
       t.informe && !informe ? resumenVigilancia(t, { chico: true }) : null,
       paso.btn || paso.nota ? h('div.tt-paso', paso.btn, paso.nota ? h('p.tt-paso-nota', paso.nota) : null) : null,
       mas(receta, enBoton, !!M.mas.get(k))].filter(Boolean))]);

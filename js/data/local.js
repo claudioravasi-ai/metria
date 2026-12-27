@@ -157,7 +157,9 @@ function puedeLeer(ruta) {
       return b === sesion.uid || med;
     case 'compartidosPac': return b === sesion.uid || r.titular;
     // Lectura informativa con IA (29-11-2026): SOLO el paciente; el médico no la ve. La autorización la consulta la app del médico al subir.
-    case 'evaluaciones': case 'indiceDni': return med;
+    case 'evaluaciones': case 'indiceDni': case 'biopsias': return med;
+    case 'biopsiasArchivos': return !!b && med;
+    case 'biopsiasPac': return b === sesion.uid || med;
     case 'historial': return r.titular; // historial general: solo el coordinador
     case 'seguimiento': return b === sesion.uid || med;
     case 'estudiosArchivos': {
@@ -183,6 +185,7 @@ function puedeEscribir(ruta, valor) {
   const propio = b === sesion.uid;
   switch (a) {
     case 'endoConfig': case 'agendaEndo': return med;
+    case 'biopsias': case 'biopsiasArchivos': case 'biopsiasPac': return med && !c && valor === null; // las escribe solo el servidor
     case 'esperaEndo': case 'mensajesEstado': case 'estudiosLumen': case 'estudiosLumenLlave': return med || propio;
     case 'mensajes': return !c ? r.titular && valor === null : !arbol.mensajes?.[b]?.[c] && ((med && valor?.de === 'medico') || (propio && valor?.de === 'paciente' && !!arbol.mensajesEstado?.[b]?.acepto));
     case 'textosMedico': return !c ? med && valor === null : med && !!d && !arbol.textosMedico?.[b]?.[c]?.[d];
@@ -348,6 +351,8 @@ export async function servidorMarcarEnvio(id) {
   poner(`enviosEndo/${id}/estado`, 'enviado'); poner(`enviosEndo/${id}/cerrado`, ahora());
   await confirmar([`enviosEndo/${id}/estado`, `enviosEndo/${id}/cerrado`]);
 }
+/** El resultado de la biopsia lo recibe el servidor: en la demostración no hay. */
+export const biopsia = async () => { throw Object.assign(new Error('sin servidor'), { code: 'codigo/sin-servidor' }); };
 export async function agregar(ruta, valor) {
   const k = nuevaClave();
   await escribir(`${ruta}/${k}`, valor);

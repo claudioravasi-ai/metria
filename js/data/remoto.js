@@ -95,6 +95,8 @@ async function servidor(accion, datos) {
   if (!j.ok) throw Object.assign(new Error(j.error || 'error'), { code: /^(pin|dni)-/.test(String(j.error)) ? String(j.error).replace('-', '/') : `codigo/${j.error || 'error'}` });
   return j;
 }
+/** Resultado de la biopsia: subir (con el enlace del correo o con la sesión del paciente) y resolver (médico). */
+export const biopsia = async (accion, datos, conSesion = false) => servidor(accion, { ...datos, ...(conSesion ? { idToken: await auth.currentUser.getIdToken() } : {}) });
 export const pedirCodigo = (email) => servidor('pedir', { email: String(email).trim().toLowerCase() });
 async function entrarConToken(token, recordar) {
   await A.setPersistence(auth, recordar ? A.browserLocalPersistence : A.browserSessionPersistence);

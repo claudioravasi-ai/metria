@@ -15,7 +15,7 @@ const VERBO = {
   ingreso: 'entró a la app',
   salida: 'cerró la sesión',
   'salida-inactividad': 'salió por inactividad (cierre automático)',
-  'abrio-ficha': 'abrió la ficha del paciente',
+  'abrio-ficha': 'abrió la ficha del paciente', 'abrio-patologia': 'abrió el resultado de la biopsia que mandó el paciente',
   abrio: 'miró el estudio',
   descargo: 'descargó el estudio',
   subio: 'subió el estudio',
@@ -44,12 +44,12 @@ const VERBO = {
   compartio: 'compartió con otro médico el estudio',
   'anulo-enlace': 'anuló el enlace compartido del estudio',
 };
-const ICONO = { ingreso: 'usuario', salida: 'salir', 'salida-inactividad': 'salir', abrio: 'ojo', 'abrio-ficha': 'ojo', descargo: 'bajar', subio: 'subir', borro: 'basura', compartio: 'copiar', 'anulo-enlace': 'candado', 'enlace-vencio': 'candado', 'borrado-automatico': 'basura', 'baja-paciente': 'basura' };
+const ICONO = { ingreso: 'usuario', salida: 'salir', 'salida-inactividad': 'salir', abrio: 'ojo', 'abrio-ficha': 'ojo', 'abrio-patologia': 'ojo', descargo: 'bajar', subio: 'subir', borro: 'basura', compartio: 'copiar', 'anulo-enlace': 'candado', 'enlace-vencio': 'candado', 'borrado-automatico': 'basura', 'baja-paciente': 'basura' };
 const ROL = { coordinador: 'Coordinador', profesional: 'Profesional', paciente: 'Paciente', sistema: 'Sistema' };
 const GRUPOS = [
   ['todo', 'Todo', () => true],
   ['sesiones', 'Entradas y salidas', (r) => ['ingreso', 'salida', 'salida-inactividad'].includes(r.accion)],
-  ['estudios', 'Miró, descargó o compartió', (r) => ['abrio', 'descargo', 'abrio-ficha', 'compartio', 'anulo-enlace', 'enlace-vencio'].includes(r.accion)],
+  ['estudios', 'Miró, descargó o compartió', (r) => ['abrio', 'descargo', 'abrio-ficha', 'abrio-patologia', 'compartio', 'anulo-enlace', 'enlace-vencio'].includes(r.accion)],
   ['borrados', 'Eliminaciones', (r) => ['borro', 'borrado-automatico', 'baja-paciente'].includes(r.accion)],
   ['pacientes', 'Lo que hicieron los pacientes', (r) => r.rol === 'paciente'],
 ];

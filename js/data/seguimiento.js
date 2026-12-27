@@ -179,6 +179,27 @@ export async function anularControl(pac, cid, motivo, ctl = null) {
   });
 }
 
+/** Fecha que pone el médico cuando el informe de LUMEN no trae plazo. x: { id, tipo, fecha, muestras } (de C.sinPlazo). */
+export async function ponerControl(pac, x, fecha, motivo = '') {
+  const m = Math.max(1, Math.round(C.diasEntre(x.fecha, fecha) / 30.44)), mot = limpiar(motivo, 300);
+  await B().actualizar('', {
+    [`${base(pac)}/controles/medico-${x.id}-${x.tipo}`]: {
+      medico: true, estudio: `lumen-${x.id}`, hecho: x.fecha, parte: { veda: 'alta', vcc: 'baja', rsc: 'rsc' }[x.tipo], tipo: x.tipo, orden: 0, intervalo: m,
+      estado: x.muestras ? 'provisorio' : 'definitivo', fecha, por: quien(), creado: B().TS,
+      regla: { texto: `Repetir la ${C.NOMBRE_ESTUDIO[x.tipo]}: la fecha la puso el médico${mot ? ` (${mot})` : ''}.`, guia: 'Criterio del médico', version: `estudio del ${x.fecha.split('-').reverse().join('/')}` },
+    },
+    [`${base(pac)}/historial/${B().nuevaClave()}`]: { cuando: B().TS, por: quien(), que: `Fecha de control puesta por el médico: ${C.NOMBRE_ESTUDIO[x.tipo]} el ${fecha.split('-').reverse().join('/')}${mot ? `. ${mot}` : ''}` },
+  });
+  await auditar(pac, 'seguimiento-estudio');
+}
+/** El informe nuevo no trae plazo y quedó un control de antes: el médico dijo que sigue corriendo. */
+export async function sigueVigente(pac, cid, ctl, idNuevo) {
+  await B().actualizar('', {
+    ...cambiar(pac, cid, ctl, { revisado: idNuevo }),
+    [`${base(pac)}/historial/${B().nuevaClave()}`]: { cuando: B().TS, por: quien(), que: `El control de ${C.NOMBRE_ESTUDIO[ctl.tipo]} del ${C.fechaControl(ctl).split('-').reverse().join('/')} sigue vigente después del estudio nuevo` },
+  });
+}
+
 /** Une VEDA y VCC cercanas en la fecha más temprana. */
 export async function unirControles(pac, ids, fecha, controles = {}) {
   const c = {};

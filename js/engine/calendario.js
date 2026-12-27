@@ -182,6 +182,11 @@ export function informeDesdeHallazgos(estudio, antecedentes = {}) {
       case 'polipo-gastrico': {
         const k = { 'glandulas-fundicas': 'glandulas', 'hiperplasico-gastrico': 'hiperplasicos', 'adenoma-gastrico': 'adenoma' }[dx] || 'no';
         if (ordenGastrico.indexOf(k) > ordenGastrico.indexOf(pg)) pg = k;
+        if (k === 'hiperplasicos') {
+          const q = (alta.hiperplasicos ||= { tamano: 0, cantidad: 0, queda: false });
+          q.tamano = Math.max(q.tamano, tam); q.cantidad += cant;
+          if (tam >= 10 && ['ninguna', 'biopsia', undefined, null, ''].includes(hz.tecnica)) q.queda = true;
+        }
         break;
       }
       case 'polipo':
@@ -400,20 +405,44 @@ export function controlesDeLumen(lumen) {
 export function conLumen(seg, lumen) {
   const nuevos = controlesDeLumen(lumen), informados = Object.values(lumen || {}).filter((x) => x?.control);
   const propios = Object.fromEntries(Object.entries(seg?.controles || {}).filter(([k]) => !k.startsWith('lumen-')));
-  if (!informados.length) return seg ? { ...seg, controles: propios } : seg;
+  // Fecha que puso el médico porque el informe no traía plazo: vale mientras LUMEN no mande la suya para ese mismo estudio
+  const puestos = Object.values(propios).filter((c) => c.medico && c.hecho && c.estado !== 'anulado');
+  if (!informados.length && !puestos.length) return seg ? { ...seg, controles: propios } : seg;
   const ultimo = {};
   const ver = (p, f) => { if (f && !(ultimo[p] >= f)) ultimo[p] = f; };
   for (const e of Object.values(seg?.estudios || {})) partesDeTipo(e.tipo).forEach((p) => ver(p, e.fecha));
   for (const x of informados) Object.keys(x.control).forEach((t) => ver(PARTE_LUMEN[t], x.fecha));
+  for (const c of puestos) ver(parteBase(c.parte), c.hecho);
   const viejo = (c, f) => ABIERTOS.includes(c.estado) && f && f < ultimo[parteBase(c.parte)];
   const controles = {};
-  for (const [k, c] of Object.entries(propios)) controles[k] = viejo(c, seg.estudios?.[c.estudio]?.fecha) ? { ...c, estado: 'reemplazado' } : c;
+  for (const [k, c0] of Object.entries(propios)) {
+    const de = c0.medico ? lumen?.[c0.estudio.replace(/^lumen-/, '')] : null;
+    const c = de && ['provisorio', 'definitivo'].includes(c0.estado) ? { ...c0, estado: de.muestras ? 'provisorio' : 'definitivo' } : c0;
+    controles[k] = viejo(c, c.hecho || seg.estudios?.[c.estudio]?.fecha) || (de?.control && ABIERTOS.includes(c.estado)) ? { ...c, estado: 'reemplazado' } : c;
+  }
   for (const [k, c] of Object.entries(nuevos)) {
     const g = seg?.controles?.[k] || {}, igual = !g.fecha || g.fecha === c.fecha;
-    const u = { ...c, ...(g.ajuste ? { ajuste: g.ajuste } : {}), ...(g.motivo ? { motivo: g.motivo } : {}), ...(g.turno ? { turno: g.turno } : {}), ...(g.unidoCon ? { unidoCon: g.unidoCon } : {}), ...(igual && g.avisado ? { avisado: g.avisado } : {}), ...(['anulado', 'turno'].includes(g.estado) ? { estado: g.estado } : {}) };
+    const u = { ...c, ...(g.ajuste ? { ajuste: g.ajuste } : {}), ...(g.motivo ? { motivo: g.motivo } : {}), ...(g.turno ? { turno: g.turno } : {}), ...(g.revisado ? { revisado: g.revisado } : {}), ...(g.unidoCon ? { unidoCon: g.unidoCon } : {}), ...(igual && g.avisado ? { avisado: g.avisado } : {}), ...(['anulado', 'turno'].includes(g.estado) ? { estado: g.estado } : {}) };
     controles[k] = viejo(u, c.hecho) ? { ...u, estado: 'reemplazado' } : u;
   }
   return { ...seg, controles };
+}
+/** Informes de LUMEN sin plazo de control que esperan una decisión del médico (27-12-2026). seg: la ficha ya unida con conLumen().
+    [{ id, tipo, fecha, muestras, anteriores: [[idControl, control]] }] · anteriores: controles de un estudio más viejo que siguen abiertos y el médico
+    todavía no dijo si corren. Solo el estudio más nuevo de cada parte; si ya tiene fecha puesta, no figura. */
+export function sinPlazo(seg, lumen) {
+  const out = [], controles = Object.entries(seg?.controles || {});
+  const otros = (id) => [...Object.entries(lumen || {}).filter(([k, x]) => k !== id && x?.fecha).map(([, x]) => x), ...Object.values(seg?.estudios || {})];
+  for (const [id, x] of Object.entries(lumen || {})) {
+    if (!x?.fecha || x.control || !['veda', 'vcc', 'rsc', 'doble'].includes(x.tipo)) continue;
+    for (const tipo of x.tipo === 'doble' ? ['veda', 'vcc'] : [x.tipo]) {
+      const parte = partesDeTipo(tipo)[0];
+      if (seg?.controles?.[`medico-${id}-${tipo}`] || otros(id).some((o) => o.tipo !== 'otro' && partesDeTipo(o.tipo).includes(parte) && o.fecha > x.fecha)) continue;
+      const anteriores = controles.filter(([, c]) => VIGENTES.includes(c.estado) && parteBase(c.parte) === parte && c.revisado !== id && (c.hecho || seg.estudios?.[c.estudio]?.fecha || '9') < x.fecha);
+      out.push({ id, tipo, fecha: x.fecha, muestras: !!x.muestras, anteriores });
+    }
+  }
+  return out;
 }
 /** Lo mismo para todos los pacientes (médico). */
 export function todosConLumen(seg, lumen) {

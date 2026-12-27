@@ -95,6 +95,13 @@ async function iniciar() {
       await pantallaCompartido(comp[1], { onEntrar: () => { history.replaceState(null, '', location.pathname); location.reload(); } });
       return;
     }
+    // Correo que recuerda el resultado de la biopsia: …/#ap/<registro>.<enlace> (sin cuenta), 27-12-2026
+    const ap = /^#ap\/([0-9a-f]{40})\.([0-9a-f]{64})$/.exec(location.hash);
+    if (ap) {
+      const { pantallaSubir } = await import('./views/patologia.js');
+      pantallaSubir(ap[1], ap[2], { onEntrar: () => { history.replaceState(null, '', location.pathname); location.reload(); } });
+      return;
+    }
     // Botón «Sumar a METRIA» de LUMEN: …/#lumen/i=…&k=… Se guarda en esta pestaña y se borra de la dirección en el acto
     const lum = /^#lumen\/(i=[\w-]{22}&k=[\w-]{43})$/.exec(location.hash);
     if (lum) {

@@ -7,7 +7,7 @@
      (Hassan y col., Endoscopy 2020;52:687-700). Referencia: USMSTF 2020.
    - Preparación inadecuada: ESGE «Bowel preparation — Update 2019».
    - Barrett: ESGE 2023 (Weusten y col., Endoscopy 2023;55:1124-46).
-   - Estómago: MAPS III 2025 (ESGE/EHMSG/ESP, Endoscopy 2025).
+   - Estómago: MAPS III 2025 (ESGE/EHMSG/ESP, Endoscopy 2025). Pólipos hiperplásicos: AGA 2026, BSG 2019 (Gut 2019;68:1545) y BSG 2010 (Gut 2010;59:1270).
    - Síndromes hereditarios: ESGE 2019. Colitis: ECCO 2017.
    - Después de operar un cáncer de colon o recto: USMSTF 2016 y ESGE/ESDO 2019.
    Mismos plazos que LUMEN 0.3.25 (24-12-2026): si cambia uno, cambiar el otro.
@@ -63,7 +63,15 @@ export function evaluarAlta(a = {}, { edad } = {}) {
   }
   if (a.hp) out.push(r('bajo', null, 'Helicobacter pylori: tratar y confirmar la erradicación con test de aire espirado o antígeno en materia fecal (no hace falta otra endoscopia solo para eso).', 'MAPS III 2025 / Maastricht VI'));
   if (a.poliposGastricos === 'adenoma') out.push(r('alto', 12, 'Adenoma gástrico resecado: control endoscópico al año y luego según hallazgos.', 'ESGE', { serie: [12, 36, 36] }));
-  if (a.poliposGastricos === 'hiperplasicos') out.push(r('bajo', 12, 'Pólipos hiperplásicos: erradicar H. pylori; si eran grandes (> 10 mm) o múltiples, control al año.', 'ESGE'));
+  // Hiperplásicos (cotejado el 27-12-2026): AGA 2026, BSG 2019 y BSG 2010. Un solo control: no hay evidencia para seguir después.
+  if (a.poliposGastricos === 'hiperplasicos') {
+    const h = a.hiperplasicos || {}, tam = +h.tamano || 0, varios = (+h.cantidad || 1) > 1, G = 'AGA 2026 · BSG 2019', dis = ' Si la biopsia muestra displasia: a los 12 meses si es de bajo grado y a los 6 si es de alto grado.';
+    if (tam >= 10 && h.queda) out.push(r('intermedio', 6, 'Pólipo hiperplásico de 10 mm o más sin sacar: si hay H. pylori, tratarlo primero y repetir la endoscopia a los 3 a 6 meses; si el pólipo sigue, sacarlo.' + dis, 'BSG 2019'));
+    else if (tam >= 10) out.push(r('bajo', 12, 'Pólipo hiperplásico de 10 mm o más: un solo control al año. Tratar H. pylori si está.' + dis, G));
+    else if (varios) out.push(r('bajo', 12, 'Varios pólipos hiperplásicos: un solo control al año. Tratar H. pylori si está.' + dis, 'BSG 2010'));
+    else if (!tam) out.push(r('bajo', 12, 'Pólipo hiperplásico sin el tamaño cargado: control al año. Si es uno solo y mide menos de 10 mm no hace falta: cargá el tamaño.' + dis, G));
+    else out.push(r('bajo', null, 'Pólipo hiperplásico único de menos de 10 mm: no necesita control por el pólipo. Tratar H. pylori si está; si hay atrofia o metaplasia, manda ese plazo.' + dis, G));
+  }
   if (!out.length) out.push(r('bajo', null, 'Endoscopia alta sin hallazgos que requieran vigilancia: nueva endoscopia solo si aparecen síntomas o hay otra indicación.', 'ESGE'));
   if (edad >= 80 && out.some((x) => x.guia.startsWith('MAPS'))) out.push(r('bajo', null, 'Con 80 años o más y sin síntomas, MAPS III sugiere no iniciar o suspender la vigilancia gástrica.', 'MAPS III 2025'));
   return out;

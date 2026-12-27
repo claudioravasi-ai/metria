@@ -14,7 +14,8 @@ import { campo, segmentado } from '../ui/campos.js';
 import { backend } from '../data/servicio.js';
 import * as S from '../data/seguimiento.js';
 import * as C from '../engine/calendario.js';
-import { TIPOS_LUMEN, endoscopias, ponerAlDia, textoControl } from '../data/lumen.js';
+import { TIPOS_LUMEN, endoscopias, ponerAlDia, textoControl, SIN_PLAZO } from '../data/lumen.js';
+import { decidirPlazo } from './sin-plazo.js';
 import { CATEGORIAS, textoIntervalo } from '../engine/vigilancia.js';
 
 const B = () => backend();
@@ -74,8 +75,11 @@ function vistaBuscar(ctx) {
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') buscar(); });
   setTimeout(() => inp.focus(), 80);
   const b = C.bandeja(ctx.seguimiento, hoy());
+  // Un informe nuevo sin plazo convive con un control de antes: lo decide el médico (27-12-2026)
+  const decidir = Object.keys(ctx.lumen || {}).filter((pac) => ctx.indice?.[pac]).flatMap((pac) => C.sinPlazo(segDe(ctx, pac), ctx.lumen[pac]).filter((x) => x.anteriores.length).map((x) => ({ pac, ...x })));
   const kpi = (t, v, ic, tono) => h(`div.endo-kpi${tono ? '.seg-kpi--' + tono : ''}`, icono(ic, { tam: 18 }), h('strong.num', String(v)), h('small', t));
-  const fila = (pac, linea, chips, onclick) => h('button.seg-fila', { type: 'button', onclick },
+  // Suelta el casillero del DNI antes de abrir: en iPhone el cursor queda ahí y la pantalla esperaba (27-12-2026)
+  const fila = (pac, linea, chips, abrir) => h('button.seg-fila', { type: 'button', onclick: () => { inp.blur(); abrir(); } },
     h('div', h('strong', nombrePac(ctx, pac)), h('small', `DNI ${dniMascara(ctx.indice?.[pac]?.d3)} · ${linea}`)), h('div.chips', ...chips), icono('chevron', { tam: 16 }));
   const avisar = B().modo === 'demo' ? Object.entries(ctx.seguimiento || {}).flatMap(([pac, s]) => C.controlesParaAvisar(s.controles, hoy()).map(([cid, c]) => ({ pac, cid, c }))) : [];
   return h('div.seg-buscar',
@@ -86,6 +90,9 @@ function vistaBuscar(ctx) {
     h('div.endo-kpis', kpi('AP pendientes', b.ap.length, 'matraz', b.ap.some((x) => x.vencido) ? 'aviso' : null), kpi('conducta inmediata', b.inmediatos.length, 'alerta', b.inmediatos.length ? 'peligro' : null), kpi('controles vencidos', b.vencidos.length, 'reloj', b.vencidos.length ? 'peligro' : null), kpi('en los próximos 30 días', b.mes.length, 'calendario')),
     avisar.length ? aviso('info', h('span', `En producción el servidor avisa por correo a cada paciente 30 días antes de su control. En la demo hay ${avisar.length} aviso${avisar.length > 1 ? 's' : ''} para mandar: `, h('button.btn-link', { type: 'button', onclick: async () => { for (const x of avisar) await S.marcarAvisado(x.pac, x.cid); toast(`Avisos simulados: ${avisar.map((x) => nombrePac(ctx, x.pac)).join(', ')}`, 'ok', 6000); } }, 'simular el servidor ahora'))) : null,
     b.inmediatos.length ? tarjeta('Conducta inmediata', { icono: 'alerta', seccion: 'seguimiento' }, h('div.seg-lista', ...b.inmediatos.map((x) => fila(x.pac, x.c.regla.texto.slice(0, 90), [tipoChip(x.c.tipo), estadoChip(x.c)], () => { M.pac = x.pac; ctx.render(); })))) : null,
+    decidir.length ? tarjeta(`Controles para decidir (${decidir.length})`, { icono: 'calendario', seccion: 'seguimiento' },
+      h('p.ayuda', 'Se hizo un estudio nuevo y el informe no trae plazo. Quedó un control de antes: decí si sigue vigente.'),
+      h('div.seg-lista', ...decidir.map((x) => fila(x.pac, `informe nuevo del ${fecha(x.fecha)}`, [tipoChip(x.tipo), chip('Para decidir', 'aviso')], () => { M.pac = x.pac; ctx.render(); })))) : null,
     tarjeta(`Anatomía patológica pendiente (${b.ap.length})`, { icono: 'matraz', seccion: 'seguimiento' },
       b.ap.length ? h('div.seg-lista', ...b.ap.map((x) => fila(x.pac, `${C.NOMBRE_ESTUDIO[x.e.tipo]} del ${fecha(x.e.fecha)}`, [chip(`${x.dias} día${x.dias === 1 ? '' : 's'}`, x.vencido ? 'aviso' : 'neutro', 'reloj'), x.vencido ? chip('Reclamar resultado', 'aviso') : null].filter(Boolean), () => { M.pac = x.pac; ctx.render(); setTimeout(() => abrirConciliacion(ctx, x.pac, x.id), 50); })))
         : h('p.ayuda', 'Ningún estudio espera anatomía patológica.')),
@@ -138,6 +145,7 @@ function fichaSeguimiento(ctx, pac) {
   ponerAlDia(pac, ctx.lumen?.[pac]);
   const deLumen = endoscopias(ctx.lumen?.[pac], null);
   const union = C.propuestaUnion(s.controles);
+  const decidir = [...new Set(C.sinPlazo(s, ctx.lumen?.[pac]).map((x) => x.id))].map((id) => decidirPlazo(pac, id, s, ctx.lumen?.[pac]));
   const ant = { ...(s.antecedentes || {}) };
   const cirugia = h('div', { hidden: !ant.cirugiaCCR, style: 'margin:12px 0' }, h('div.inf-grid', entrada('Fecha de la cirugía', ant.cirugiaFecha, (v) => { ant.cirugiaFecha = v; }, { type: 'date', max: hoy() })));
   const historial = Object.values(s.historial || {}).sort((a, b) => (b.cuando || 0) - (a.cuando || 0)).slice(0, 12);
@@ -147,13 +155,13 @@ function fichaSeguimiento(ctx, pac) {
     h('section.card.seg-cab', h('div', h('h2', fila.n || 'Paciente'), h('small', `${edad ?? '—'} años · DNI ${dniMascara(fila.d3)}`))),
     union ? aviso('info', h('span', `La VEDA y la VCC caen a ${Math.round(union.meses)} meses una de otra. `, h('button.btn-link', { type: 'button', onclick: async () => { await S.unirControles(pac, union.ids, union.fecha, s.controles); toast(`VEDA y VCC unidas para el ${fecha(union.fecha)}`, 'ok'); } }, `Hacerlas juntas el ${fecha(union.fecha)}`))) : null,
     tarjeta('Próximos controles', { icono: 'calendario', seccion: 'seguimiento' },
-      vigentes.length ? h('div.seg-controles', ...vigentes.map(([cid, c]) => tarjetaControl(ctx, pac, cid, c))) : h('p.ayuda', controles.some(([, c]) => c.estado === 'anulado') ? 'Sin controles programados: el que había fue anulado.' : deLumen.length && !deLumen[0].control ? 'El informe de LUMEN no trae el próximo control: mirá la fecha en LUMEN.' : estudios.length || deLumen.length ? 'Sin controles programados: el informe no indica repetir el estudio.' : 'Todavía no hay estudios. Cuando sumes el informe de LUMEN con su QR, el próximo control aparece acá.')),
+      vigentes.length ? h('div.seg-controles', ...vigentes.map(([cid, c]) => tarjetaControl(ctx, pac, cid, c))) : h('p.ayuda', controles.some(([, c]) => c.estado === 'anulado') ? 'Sin controles programados: el que había fue anulado.' : deLumen.length && !deLumen[0].control ? SIN_PLAZO.medico : estudios.length || deLumen.length ? 'Sin controles programados: el informe no indica repetir el estudio.' : 'Todavía no hay estudios. Cuando sumes el informe de LUMEN con su QR, el próximo control aparece acá.'), ...decidir),
     estudios.length || deLumen.length ? tarjeta('Línea de tiempo a 10 años', { icono: 'grafico', seccion: 'seguimiento' }, lineaTiempo([...estudios, ...deLumen.filter((x) => x.tipo !== 'otro').map((x) => [x.id, x])], [...vigentes, ...proyectados])) : null,
     proyectados.length ? tarjeta('Controles proyectados (si cada control sale normal)', { icono: 'reloj', seccion: 'seguimiento' },
       h('ul.seg-proy', ...proyectados.map(([, c]) => h('li', h('strong.num', fecha(c.fecha)), tipoChip(c.tipo), h('small', `${textoIntervalo(c.intervalo)} después del anterior · ${c.regla.guia}`), c.nota ? h('small.seg-nota', c.nota) : null)))) : null,
     tarjeta('Estudios', { icono: 'endoscopio', seccion: 'seguimiento' },
       estudios.length || deLumen.length ? h('div.seg-lista', ...deLumen.map((x) => h('div.seg-fila.seg-fila--estatica',
-        h('div', h('strong', `${TIPOS_LUMEN[x.tipo]} · ${fecha(x.fecha)}`), h('small', textoControl(x) ? `Próximo control: ${textoControl(x)}` : 'El informe no trae el próximo control')),
+        h('div', h('strong', `${TIPOS_LUMEN[x.tipo]} · ${fecha(x.fecha)}`), h('small', textoControl(x) ? `Próximo control: ${textoControl(x)}` : SIN_PLAZO.medico)),
         h('div.chips', chip('Informe en LUMEN', 'ok')))), ...estudios.map(([eid, e]) => h('div.seg-fila.seg-fila--estatica',
         h('div', h('strong', `${C.NOMBRE_ESTUDIO[e.tipo]} · ${fecha(e.fecha)}`), h('small', `${Object.keys(e.hallazgos || {}).length} hallazgo${Object.keys(e.hallazgos || {}).length === 1 ? '' : 's'}${e.histologia?.protocolo ? ` · AP ${e.histologia.protocolo}` : ''}`)),
         h('div.chips', chip(e.estado === 'esperando-ap' ? 'Esperando AP' : e.estado === 'definitivo' ? 'Con AP: definitivo' : 'Sin biopsias', e.estado === 'esperando-ap' ? 'aviso' : 'ok')),

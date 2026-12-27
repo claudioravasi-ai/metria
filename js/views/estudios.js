@@ -179,12 +179,12 @@ function mostrarEnlace(r, titulo) {
 }
 
 /* ---------- Vista del paciente ---------- */
-export function vistaEstudiosPaciente({ uid, estudios, compartidos = {}, lumen, llaves, turnos }) {
+export function vistaEstudiosPaciente({ uid, estudios, compartidos = {}, lumen, llaves, turnos, bio }) {
   const lista = Object.entries(estudios || {}).sort((a, b) => (b[1].subidoEn || 0) - (a[1].subidoEn || 0));
   const nuevos = lista.filter(([, m]) => estadoEstudio(m).id === 'nuevo').length;
   return h('div.seccion',
     heroe('estudios', 'Mis estudios', 'Los estudios que te cargó tu médico. Tocá uno para verlo o descargarlo.', nuevos ? chip(`${nuevos} sin retirar`, 'ok', 'chispa') : null),
-    tarjetaEndoscopias({ pac: uid, rol: 'paciente', lumen, llaves, turnos }),
+    tarjetaEndoscopias({ pac: uid, rol: 'paciente', lumen, llaves, turnos, bio }),
     tarjeta(null, { clase: 'card--aviso-estudios' },
       h('div.pasos-estudio',
         paso('ojo', 'Ver', 'Lo traemos de la base solo cuando lo abrís.'),
@@ -220,11 +220,11 @@ const paso = (ic, t, d) => h('div.paso-est', h('span', icono(ic, { tam: 20 })), 
    redibuja sola cada vez que llega un estudio, y antes, al subir el primero de varios archivos, los
    demás desaparecían de la cola sin subirse. */
 const SUBIDAS = new Map();
-export function panelEstudiosMedico({ pacUid, paciente, estudios, verificado, lumen, turnos }) {
+export function panelEstudiosMedico({ pacUid, paciente, estudios, verificado, lumen, turnos, seg }) {
   const lista = Object.entries(estudios || {}).sort((a, b) => (b[1].subidoEn || 0) - (a[1].subidoEn || 0));
   if (!SUBIDAS.has(pacUid)) { SUBIDAS.clear(); SUBIDAS.set(pacUid, crearSubida(pacUid)); }
   const { zona, cola } = SUBIDAS.get(pacUid);
-  return panelMedico({ pacUid, paciente, lista, verificado, zona, cola, lumen, turnos });
+  return panelMedico({ pacUid, paciente, lista, verificado, zona, cola, lumen, turnos, seg });
 }
 function crearSubida(pacUid) {
   const zona = h('label.zona-subida', { tabindex: 0 },
@@ -281,12 +281,12 @@ function crearSubida(pacUid) {
   }
   return { zona, cola };
 }
-function panelMedico({ pacUid, paciente, lista, verificado, zona, cola, lumen, turnos }) {
+function panelMedico({ pacUid, paciente, lista, verificado, zona, cola, lumen, turnos, seg }) {
   return h('div.seccion',
     heroe('estudios', 'Estudios', `Cargá estudios para ${paciente}. El paciente ve un bosquejo y los retira cuando quiere.`),
     verificado ? null : aviso('aviso', h('span', h('strong', 'Identidad sin constatar. '), 'Antes de cargar estudios, verificá el DNI del paciente en la consulta (botón «Verificar identidad» arriba). Así te asegurás de que la cuenta es de esa persona.')),
     verificado ? tarjeta('Subir estudios', { icono: 'subir' }, zona, cola) : null,
-    tarjetaEndoscopias({ pac: pacUid, rol: 'medico', lumen, turnos }),
+    tarjetaEndoscopias({ pac: pacUid, rol: 'medico', lumen, turnos, seg }),
     tarjeta(`Estudios cargados (${lista.length})`, { icono: 'carpeta' },
       lista.length ? h('div.estudios-grid', ...lista.map(([id, m]) => tarjetaEstudio(id, m, {
         esMedico: true,

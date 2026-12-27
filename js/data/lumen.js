@@ -50,9 +50,16 @@ export function numDoc(d) {
 }
 const deB64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 /** Abre el tratamiento del informe con la llave del QR y el DNI (el mismo cifrado de LUMEN). null si no viene o el DNI no es el del informe. */
-export async function abrirTratamiento(cifrado, { id, llave }, dni) {
-  if (!cifrado?.length || !llave || !dni) return null;
-  const T = new TextEncoder(), doc = numDoc(dni);
+export async function abrirTratamiento(cifrado, e, dni) { return (await abrir(cifrado, e, dni)).tto; }
+/** ¿El informe es de otra persona? El cifrado se abre solo con el DNI del informe: si con el de esta ficha no abre ninguno, es de otro (27-12-2026).
+    Los informes viejos, sin nada cifrado, no se pueden comprobar: devuelve false. */
+export async function esDeOtraPersona(cifrado, e, pac) {
+  const dni = await dniDe(pac); if (!cifrado?.length || !dni) return false;
+  const r = await abrir(cifrado, e, dni); return r.ajenos === cifrado.length;
+}
+async function abrir(cifrado, { id, llave }, dni) {
+  if (!cifrado?.length || !llave || !dni) return { tto: null, ajenos: 0 };
+  let ajenos = 0; const T = new TextEncoder(), doc = numDoc(dni);
   const base = await crypto.subtle.importKey('raw', T.encode(`${llave}|${doc}`), 'PBKDF2', false, ['deriveKey']);
   const k = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: T.encode(`LUMEN|${id}`), iterations: 210000 }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
   const out = {};
@@ -61,9 +68,9 @@ export async function abrirTratamiento(cifrado, { id, llave }, dni) {
       const [iv, c] = x.r.split('.');
       const l = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(iv), additionalData: T.encode(`${id}|${x.inf}|tto`) }, k, deB64(c))));
       out[x.parte] = JSON.stringify(l.slice(0, 30).map((g) => ({ d: String(g.d || '').slice(0, 300), t: g.t.slice(0, 20).map((t) => String(t).slice(0, 1000)) })));
-    } catch (e) { console.warn('LUMEN: no se pudo abrir el tratamiento', e.name); }
+    } catch (e) { if (e.name === 'OperationError') ajenos++; console.warn('LUMEN: no se pudo abrir el tratamiento', e.name); }
   }
-  return Object.keys(out).length ? out : null;
+  return { tto: Object.keys(out).length ? out : null, ajenos };
 }
 const dniDe = (pac) => B().leer(`pacientes/${pac}/perfil/dni`).catch(() => null);
 const leer = (t) => { try { const l = JSON.parse(t); return Array.isArray(l) ? l.filter((g) => Array.isArray(g?.t)) : []; } catch { return []; } };
@@ -82,7 +89,7 @@ export async function cambiarTratamiento(pac, x, items, medico) {
 }
 
 export const sumarEstudio = async (pac, { id, llave }, { tipo, fecha, vence, control, muestras, urgente, cifrado }, por) => B().actualizar('', {
-  [`estudiosLumen/${pac}/${id}`]: { tipo, fecha, agregado: B().TS, por, ...(await conTratamiento(cifrado, { id, llave }, pac)), ...(vence ? { vence } : {}), ...(urgente ? { urgente: true } : {}), ...(control ? { control, ...(muestras ? { muestras: true } : {}) } : {}) },
+  [`estudiosLumen/${pac}/${id}`]: { tipo, fecha, agregado: B().TS, por, ...(await conTratamiento(cifrado, { id, llave }, pac)), ...(vence ? { vence } : {}), ...(urgente ? { urgente: true } : {}), ...(control ? { control } : {}), ...(muestras ? { muestras: true } : {}) },
   [`estudiosLumenLlave/${pac}/${id}`]: llave,
 });
 const conTratamiento = async (cifrado, e, pac) => { const t = cifrado?.length ? await abrirTratamiento(cifrado, e, await dniDe(pac)).catch(() => null) : null; return t ? { tratamiento: t } : {}; };
@@ -101,7 +108,8 @@ export async function ponerAlDia(pac, lumen, llaves = {}) {
     const tto = c.cifrado.length ? (await conTratamiento(llaves[id] ? c.cifrado : null, { id, llave: llaves[id] }, pac)).tratamiento || x.tratamiento || null : null;
     const igualT = JSON.stringify(orden(tto)) === JSON.stringify(orden(x.tratamiento));
     if (!igualT) await B().actualizar('', { [`estudiosLumen/${pac}/${id}/tratamiento`]: tto }).catch((e) => console.warn('LUMEN', e));
-    if ((!c.control && !c.urgente) || (JSON.stringify(orden(c.control)) === JSON.stringify(orden(x.control)) && !!c.muestras === !!x.muestras && !!c.urgente === !!x.urgente)) continue;
+    // Si el informe corregido ya no trae plazo («lo define tu médico»), el que había quedado acá también se saca (27-12-2026)
+    if ((!c.control && !c.urgente && !x.control && !x.urgente && !!c.muestras === !!x.muestras) || (JSON.stringify(orden(c.control)) === JSON.stringify(orden(x.control)) && !!c.muestras === !!x.muestras && !!c.urgente === !!x.urgente)) continue;
     const r = `estudiosLumen/${pac}/${id}`;
     await B().actualizar('', { [`${r}/control`]: c.control, [`${r}/muestras`]: c.muestras || null, [`${r}/urgente`]: c.urgente || null, ...(c.tipo !== 'otro' ? { [`${r}/tipo`]: c.tipo } : {}) }).catch((e) => console.warn('LUMEN', e));
   }
@@ -133,6 +141,8 @@ export function cuentaPorTipo(lista) {
 }
 /** El informe de LUMEN que corresponde a un turno realizado (mismo día y mismo estudio). */
 export const informeDe = (lumen, t) => Object.entries(lumen || {}).map(([id, x]) => ({ ...x, id })).find((x) => x.fecha === t.fecha && (x.tipo === t.tipo || x.tipo === 'otro' || t.tipo === 'doble')) || null;
+/** Cuando el informe no trae plazo (por ejemplo, en la colitis o el Crohn la fecha la define el médico). */
+export const SIN_PLAZO = { paciente: 'La fecha de tu próximo control la define tu médico. Preguntásela en la consulta.', medico: 'El informe no trae un plazo de control: la fecha la define el médico.' };
 /** «VEDA en 3 años · VCC en 5 años», o null si LUMEN no lo informó. */
 export function textoControl(x) {
   if (!x?.control) return null;

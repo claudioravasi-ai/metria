@@ -109,6 +109,7 @@ export function armarCopia(x, { quien, acciones, logo = null, ahora = Date.now()
     ['Antecedentes que cambian tus controles', ANTECEDENTES_SEG.filter(([k]) => seg.antecedentes?.[k]).map(([k, t]) => (k === 'cirugiaCCR' && seg.antecedentes.cirugiaFecha ? `${t} (cirugía del ${fecha(seg.antecedentes.cirugiaFecha)})` : t)).join(' · ')],
     ...ctl.map((c) => ['Próximo control', `${estudio(c.tipo)}: ${fecha(fechaControl(c))}${c.estado === 'provisorio' ? ' (puede cambiar con la anatomía patológica)' : ''}`, true]),
     ...vals(x.endoscopias).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))).map((e) => [`${estudio(e.tipo)} del ${fecha(e.fecha)}`, `El informe se abre con el QR en LUMEN.${textoControl(e) ? ` Control informado: ${textoControl(e)}.` : ''}`]),
+    ...vals(x.biopsias).filter((b) => b.fecha).sort((b, c) => String(c.fecha).localeCompare(String(b.fecha))).map((b) => [`Resultado de la biopsia del ${fecha(b.fecha)}`, { espera: 'Todavía no lo mandaste.', otra: 'Tu médico pidió que lo mandes otra vez.', subido: 'Lo mandaste y espera la revisión de tu médico.', consulta: 'Tu médico ya lo vio: pedí una consulta.', listo: 'Tu médico ya lo vio y actualizó el informe.' }[b.estado] || 'Tu médico ya lo vio.']),
     ...vals(seg.estudios).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))).map((e) => [`${estudio(e.tipo)} del ${fecha(e.fecha)}`, [e.indicacion && `Indicación: ${e.indicacion}.`, e.texto || 'Estudio cargado por tu médico.'].filter(Boolean).join(' ')]),
   ]);
 

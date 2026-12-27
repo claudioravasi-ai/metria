@@ -196,8 +196,10 @@ export async function borrarPaciente(uid) {
   const comps = (await B.leer(`compartidosPac/${uid}`).catch(() => null)) || {};
   for (const tok of Object.keys(comps)) { c[`compartidos/${tok}`] = null; c[`compartidosArchivos/${tok}`] = null; }
   if (Object.keys(comps).length) c[`compartidosPac/${uid}`] = null;
-  for (const r of ['pacientes', 'indice', 'verificados', 'evaluaciones', 'solicitudes', 'estudios', 'estudiosVenc', 'turnosEndo', 'esperaEndo', 'seguimiento', 'mensajes', 'mensajesEstado', 'estudiosLumen', 'estudiosLumenLlave', 'tratamientoMedico', 'textosMedico', 'recetasPrep']) c[`${r}/${uid}`] = null;
+  for (const r of ['pacientes', 'indice', 'verificados', 'evaluaciones', 'solicitudes', 'estudios', 'estudiosVenc', 'turnosEndo', 'esperaEndo', 'seguimiento', 'mensajes', 'mensajesEstado', 'estudiosLumen', 'estudiosLumenLlave', 'tratamientoMedico', 'textosMedico', 'recetasPrep', 'biopsiasPac']) c[`${r}/${uid}`] = null;
   const per = await B.leer(`pacientes/${uid}/perfil`).catch(() => null);
+  // Resultado de la biopsia que mandó el paciente (27-12-2026)
+  for (const [k, b] of Object.entries((await B.leer('biopsias').catch(() => null)) || {})) if (b.pac === uid) { c[`biopsias/${k}`] = null; c[`biopsiasArchivos/${k}`] = null; }
   if (per?.dni) c[`indiceDni/${await sha256hex(`metria-dni:${String(per.dni).replace(/\D/g, '')}`)}`] = null;
   await auditar(uid, 'baja-paciente');
   await B.borrar(`estudiosArchivos/${uid}`);
@@ -424,12 +426,12 @@ export async function solicitar(pacUid, tipo, texto) {
 
 /** Exporta todos los datos del paciente (derecho de acceso, art. 14 Ley 25.326). */
 export async function exportarMisDatos(uid) {
-  const [pac, estudios, auditoria, solicitudes, mensajes, endoscopias, recetas, cambiosTratamiento, turnos, seguimiento, verificado] = await Promise.all([
+  const [pac, estudios, auditoria, solicitudes, mensajes, endoscopias, recetas, cambiosTratamiento, turnos, seguimiento, verificado, biopsias] = await Promise.all([
     B.leer(`pacientes/${uid}`), B.leer(`estudios/${uid}`), B.leer(`auditoria/${uid}`), B.leer(`solicitudes/${uid}`), B.leer(`mensajes/${uid}`), B.leer(`estudiosLumen/${uid}`), B.leer(`recetasPrep/${uid}`), B.leer(`tratamientoMedico/${uid}`),
-    B.leer(`turnosEndo/${uid}`), B.leer(`seguimiento/${uid}`), B.leer(`verificados/${uid}`),
+    B.leer(`turnosEndo/${uid}`), B.leer(`seguimiento/${uid}`), B.leer(`verificados/${uid}`), B.leer(`biopsiasPac/${uid}`),
   ]);
   const est = Object.fromEntries(Object.entries(estudios || {}).map(([k, m]) => [k, { ...m, bosquejo: undefined }]));
-  return { exportado: new Date().toISOString(), app: CONFIG.app, paciente: pac, estudios: est, auditoria, solicitudes, mensajes, endoscopias, recetas, cambiosTratamiento, turnos, seguimiento, verificado };
+  return { exportado: new Date().toISOString(), app: CONFIG.app, paciente: pac, estudios: est, auditoria, solicitudes, mensajes, endoscopias, recetas, cambiosTratamiento, turnos, seguimiento, verificado, biopsias };
 }
 
 /* ---------- Segunda opinión con IA (solo médicos) ----------

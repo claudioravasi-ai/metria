@@ -99,6 +99,64 @@ export async function ordenLiviana(f, { tope = 300 * 1024, ancho = 1200, alto = 
   return { blob: b, nombre: `${nombre}.jpg`, recortada: hojas > 3 };
 }
 
+/** 27-12-2026 · Resultado de la biopsia: foto o PDF → una imagen JPG por hoja (hasta 400 KB cada una), sin guardar nada en el equipo. */
+export async function hojasJPG(f, { max = 8, tope = 400 * 1024, lado = 1700 } = {}) {
+  const mal = (t) => Object.assign(new Error(t), { code: 'orden/tipo' });
+  const tipo = tipoDe(f.type, f.name);
+  if (!['imagen', 'pdf'].includes(tipo)) throw mal('Tiene que ser una foto o un PDF.');
+  if (f.size > 25 * 1048576) throw mal('Ese archivo es demasiado pesado. Mandá una foto de cada hoja.');
+  const chica = async (c) => {
+    for (let vuelta = 0; vuelta < 4; vuelta++) {
+      for (const q of [0.8, 0.65, 0.5]) { const u = c.toDataURL('image/jpeg', q); if (u.length * 0.75 <= tope) return u; }
+      const m = document.createElement('canvas'); m.width = Math.round(c.width * 0.8); m.height = Math.round(c.height * 0.8);
+      m.getContext('2d').drawImage(c, 0, 0, m.width, m.height); c = m;
+    }
+    throw mal('No se pudo achicar el archivo. Probá con una foto.');
+  };
+  const lienzo = (w, h) => { const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); return [c, x]; };
+  if (tipo === 'imagen') {
+    let bmp;
+    try { bmp = await createImageBitmap(f, { imageOrientation: 'from-image' }); } catch { throw mal('No se pudo leer esa foto. Sacala de nuevo o guardala en JPG.'); }
+    const k = Math.min(1, lado / Math.max(bmp.width, bmp.height)), [c, x] = lienzo(bmp.width * k, bmp.height * k);
+    x.drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+    return { hojas: [await chica(c)], textos: [''], recortada: false };
+  }
+  let doc;
+  try { doc = await (await cargarPdfJs()).getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise; }
+  catch (e) { throw mal(e?.name === 'PasswordException' ? 'Ese PDF tiene contraseña. Mandá una foto de cada hoja.' : 'No se pudo abrir ese PDF. Probá con una foto de cada hoja.'); }
+  const hojas = [], textos = [], total = doc.numPages;
+  for (let i = 1; i <= Math.min(max, total); i++) {
+    const pag = await doc.getPage(i), v = pag.getViewport({ scale: 1 }), vp = pag.getViewport({ scale: lado / Math.max(v.width, v.height) }), [c, x] = lienzo(vp.width, vp.height);
+    await pag.render({ canvasContext: x, viewport: vp }).promise;
+    hojas.push(await chica(c));
+    textos.push(await pag.getTextContent().then((t) => t.items.map((q) => q.str + (q.hasEOL ? '\n' : ' ')).join(''), () => ''));
+  }
+  doc.destroy();
+  return { hojas, textos, recortada: total > max };
+}
+
+/* Lector de letras (Tesseract.js, Apache 2.0): corre en el equipo; la foto no se manda a ningún servidor para leerla.
+   Se baja solo la primera vez que alguien elige una foto. Si salió acostada o al revés, se prueba girada. */
+const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/', TESS_CORE = 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1', TESS_LENGUA = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/spa/4.0.0_best_int';
+let lector = null;
+const abrirLector = () => (lector ||= new Promise((ok, mal) => {
+  if (window.Tesseract) return ok();
+  const s = document.createElement('script'); s.src = `${TESS}tesseract.min.js`; s.onload = ok; s.onerror = () => { s.remove(); mal(new Error('lector')); }; document.head.append(s);
+}).then(() => window.Tesseract.createWorker('spa', 1, { workerPath: `${TESS}worker.min.js`, corePath: TESS_CORE, langPath: TESS_LENGUA })).catch((e) => { lector = null; throw Object.assign(new Error('No se pudo comprobar que el informe sea tuyo. Revisá internet y elegí el archivo otra vez.'), { code: 'orden/tipo', causa: e }); }));
+export async function leerHoja(url, alcanza = () => true) {
+  const w = await abrirLector(), img = await cargarImagen(url);
+  let mejor = { t: '', c: -1 };
+  for (const g of [0, 90, 270, 180]) {
+    const c = document.createElement('canvas'), x = c.getContext('2d'), de = g % 180 !== 0; c.width = de ? img.naturalHeight : img.naturalWidth; c.height = de ? img.naturalWidth : img.naturalHeight;
+    x.translate(c.width / 2, c.height / 2); x.rotate(g * Math.PI / 180); x.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+    const { data } = await w.recognize(c);
+    if (data.confidence > mejor.c) mejor = { t: data.text || '', c: data.confidence };
+    if (alcanza(data.text || '') || data.confidence >= 70) break;
+  }
+  return mejor.t;
+}
+export const cerrarLector = () => { const l = lector; lector = null; l?.then((w) => w.terminate()).catch(() => {}); };
+
 export const tamanoLegible = (b) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(0)} KB` : `${(b / 1048576).toFixed(1).replace('.', ',')} MB`);
 
 /* ---------- pdf.js a pedido ---------- */

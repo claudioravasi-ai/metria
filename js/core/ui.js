@@ -57,7 +57,7 @@ export function modal({ titulo, cuerpo, acciones = [], clase = '', alCerrar, anc
     }
   };
   document.addEventListener('keydown', tecla);
-  setTimeout(() => (enfocables()[cerrable ? 1 : 0] || enfocables()[0])?.focus(), 60);
+  setTimeout(() => (enfocables()[cerrable ? 1 : 0] || enfocables()[0])?.focus({ preventScroll: true }), 60); // toda ventana abre desde arriba
   let cerrado = false;
   function cerrar(valor) {
     if (cerrado) return;

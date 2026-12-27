@@ -25,6 +25,8 @@ import { vistaPlan } from './plan.js';
 import { TIPOS_LUMEN, cuantasEndoscopias, endoscopias, ponerAlDia, tratamientosDe } from '../data/lumen.js';
 import { conLumen } from '../engine/calendario.js';
 import { sumar, traidoDeLumen } from './lumen.js';
+import { avisoBiopsia } from './patologia.js';
+import { pendientes as biopsiasDe } from '../data/patologia.js';
 import { recetaNueva } from './recetas.js';
 import { vistaMensajesPaciente, cerrarMensajes } from './mensajes.js';
 import { vistaEndoPaciente, alEntrarEndo, avisoAutorizar, guardarBorradorEndo, olvidarBorradorEndo, plazoBorrador } from './endoscopia.js';
@@ -81,6 +83,7 @@ export function appPaciente(perfil, { onSalir, onBorrado }) {
   }));
   bajas.push(B.escuchar(`estudiosLumenLlave/${uid}`, (v) => { S.lumenLlaves = v || {}; if (S.lumen) ponerAlDia(uid, S.lumen, S.lumenLlaves); if (seccion() === 'estudios') programar(); }));
   bajas.push(B.escuchar(`tratamientoMedico/${uid}`, (v) => { S.ttoMedico = v || {}; if (seccion() === 'tratamiento') programar(); }));
+  bajas.push(B.escuchar(`biopsiasPac/${uid}`, (v) => { S.bio = v || {}; if (['inicio', 'estudios'].includes(seccion())) programar(); }));
   bajas.push(B.escuchar(`mensajesEstado/${uid}`, (v) => { S.msj = v; if (seccion() !== 'datos') programar(); }));
   bajas.push(B.escuchar(`seguimiento/${uid}`, (v) => { S.segBase = v; S.seg = conLumen(S.segBase, S.lumen); if (['endoscopia', 'inicio'].includes(seccion())) programar(); }));
   bajas.push(B.escuchar(`esperaEndo/${uid}`, (v) => { S.espera = v; if (['endoscopia', 'inicio'].includes(seccion())) programar(); }));
@@ -125,7 +128,7 @@ export function appPaciente(perfil, { onSalir, onBorrado }) {
       case 'laboratorio': contenido = seccionLaboratorio(ev, { rol: 'paciente', irDatos }); break;
       case 'plan': contenido = vistaPlan(ev, { rol: 'paciente' }); break;
       case 'tratamiento': contenido = vistaTratamientoSugerido({ lumen: S.lumen, cambios: S.ttoMedico, plan: S.pac.plan, verPlan: () => vistaTratamientoPaciente({ ev, plan: S.pac.plan, tolerancia: S.pac.tolerancia, uid }) }); break;
-      case 'estudios': contenido = vistaEstudiosPaciente({ uid, estudios: S.estudios, compartidos: S.compartidos, lumen: S.lumen, llaves: S.lumenLlaves, turnos: S.turnos }); break;
+      case 'estudios': contenido = vistaEstudiosPaciente({ uid, estudios: S.estudios, compartidos: S.compartidos, lumen: S.lumen, llaves: S.lumenLlaves, turnos: S.turnos, bio: S.bio }); break;
       case 'endoscopia': contenido = vistaEndoPaciente({ uid, perfil: S.perfil, pac: S.pac, turnos: S.turnos, recetas: S.recetas, config: S.endoConfig, agenda: S.agenda, ocupacion: S.ocupacion, nuevo: esNuevo(), espera: S.espera, esperaAnon: S.esperaAnon, seg: S.seg, render: programar }); break;
       case 'mensajes': contenido = vistaMensajesPaciente({ uid, perfil: S.perfil, estado: S.msj, render: programar }); break;
       case 'privacidad': contenido = vistaPrivacidad({ uid, perfil: S.perfil, estudios: S.estudios }); break;
@@ -157,6 +160,7 @@ export function appPaciente(perfil, { onSalir, onBorrado }) {
     const porVencer = lista.filter(([, m]) => estadoEstudio(m).id === 'descargado');
     if (nuevos.length) avisos.push(aviso('ok', h('span', h('strong', `Tenés ${nuevos.length === 1 ? 'un estudio nuevo' : nuevos.length + ' estudios nuevos'}. `), h('button.btn-link', { type: 'button', onclick: () => ir('estudios') }, 'Ver y descargar'))));
     for (const [, m] of porVencer) avisos.push(aviso('aviso', h('span', `«${m.titulo}» se borra en ${duracion(estadoEstudio(m).resta)}. ¿Lo guardaste en tu dispositivo?`)));
+    for (const x of biopsiasDe(S.bio, S.lumen)) { const a = avisoBiopsia(x); if (a) avisos.push(a); }
     if (S.msj?.paraPaciente) avisos.push(aviso('ok', h('span', h('strong', 'El consultorio respondió tu mensaje. '), h('button.btn-link', { type: 'button', onclick: () => ir('mensajes') }, 'Leer la respuesta'))));
     if (recetaNueva(S.recetas, S.turnos)) avisos.push(aviso('ok', h('span', h('strong', 'Ya está la receta de tu preparación. '), h('button.btn-link', { type: 'button', onclick: () => ir('endoscopia') }, 'Descargala'))));
     if (S.espera?.oferta?.vence > B.ahora()) avisos.push(aviso('ok', h('span', h('strong', '¡Se liberó un lugar para tu estudio! '), h('button.btn-link', { type: 'button', onclick: () => ir('endoscopia') }, 'Miralo y tomalo'))));
